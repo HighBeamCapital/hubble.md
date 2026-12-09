@@ -51,7 +51,11 @@ export function stripFrontmatter(source) {
 		// "Key: value" paragraph between two rules.
 		if (/^[A-Za-z0-9_-]+:/.test(line)) {
 			hasKeyLine = true;
-		} else if (!/^\s/.test(raw) && !line.startsWith("- ") && !line.startsWith("#")) {
+		} else if (
+			!/^\s/.test(raw) &&
+			!line.startsWith("- ") &&
+			!line.startsWith("#")
+		) {
 			return source;
 		}
 	}
@@ -71,7 +75,12 @@ const defaultImageRule = md.renderer.rules.image;
 md.renderer.rules.image = (tokens, idx, options, env, self) => {
 	const token = tokens[idx];
 	const srcIndex = token.attrIndex("src");
-	if (srcIndex >= 0 && env && typeof env.images === "object" && env.images !== null) {
+	if (
+		srcIndex >= 0 &&
+		env &&
+		typeof env.images === "object" &&
+		env.images !== null
+	) {
 		const src = token.attrs[srcIndex][1];
 		let decoded = src;
 		try {

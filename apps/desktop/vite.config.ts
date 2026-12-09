@@ -1,8 +1,10 @@
+/// <reference types="vitest/config" />
 import { fileURLToPath, URL } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import icons from "unplugin-icons/vite";
 import { defineConfig } from "vite";
+import { configDefaults } from "vitest/config";
 
 const devPort = Number(process.env.PORT ?? 1420);
 
@@ -29,5 +31,12 @@ export default defineConfig(async () => ({
 	server: {
 		port: devPort,
 		strictPort: false,
+	},
+	test: {
+		// The Quick Look renderer tests are a standalone node:test-style
+		// suite with their own runner (macos/renderer/package.json); the
+		// desktop test script runs them with node after vitest. Collecting
+		// them here would fail with "No test suite found".
+		exclude: [...configDefaults.exclude, "macos/**"],
 	},
 }));

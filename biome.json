@@ -16,7 +16,8 @@
 			"!**/.claude/skills",
 			"!**/.astro",
 			"!**/*.tsbuildinfo",
-			"!**/convex/_generated"
+			"!**/convex/_generated",
+			"!**/macos/HubbleQuickLook/Resources/renderer.js"
 		]
 	},
 	"formatter": {

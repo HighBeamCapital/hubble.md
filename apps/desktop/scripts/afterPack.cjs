@@ -30,13 +30,11 @@ exports.default = async function afterPack(context) {
 		if (process.env.HUBBLE_REQUIRE_QUICKLOOK === "1") {
 			throw new Error(message);
 		}
-		console.warn("[hubble] Skipping Quick Look extension: " + message);
+		console.warn(`[hubble] Skipping Quick Look extension: ${message}`);
 		return;
 	}
 
-	const appName =
-		(context.packager.appInfo && context.packager.appInfo.productFilename) ||
-		"Hubble";
+	const appName = context.packager.appInfo?.productFilename || "Hubble";
 	const plugInsDir = path.join(
 		context.appOutDir,
 		`${appName}.app`,
