@@ -47,10 +47,17 @@ test("a leading horizontal rule is not mistaken for frontmatter", () => {
 	assert.ok(html.includes("After a rule"), html);
 });
 
-test("prose after a rule is not stripped as frontmatter", () => {
-	const source = "---\nNote: this paragraph is the document, not metadata.\n---\n# Hello\n";
+test("plain prose after a rule is not stripped as frontmatter", () => {
+	const source = "---\nThis paragraph is the document, not metadata.\n---\n# Hello\n";
 	const html = renderMarkdown(source);
-	assert.ok(html.includes("this paragraph is the document"), html);
+	assert.ok(html.includes("This paragraph is the document"), html);
+	assert.ok(html.includes("<h1"), html);
+});
+
+test("single-key frontmatter is stripped even when the value is a question", () => {
+	const source = "---\ntitle: What is Hubble?\n---\n# Hello\n";
+	const html = renderMarkdown(source);
+	assert.ok(!html.includes("What is Hubble?"), html);
 	assert.ok(html.includes("<h1"), html);
 });
 

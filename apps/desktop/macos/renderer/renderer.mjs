@@ -23,30 +23,24 @@ const md = new MarkdownIt({
 export function stripFrontmatter(source) {
 	const lines = source.split(/\r?\n/);
 	if (lines.length < 3 || lines[0].trim() !== "---") return source;
-	let keyCount = 0;
-	let singleKeyValue = "";
+	let hasKeyLine = false;
 	for (let i = 1; i < lines.length; i++) {
 		const raw = lines[i];
 		const line = raw.trim();
 		if (line === "---" || line === "...") {
-			// A lone key line whose value reads as a sentence ("Note: this
-			// paragraph is the document.") is prose between two horizontal
-			// rules, not one-key frontmatter, so the block stays.
-			const loneSentence =
-				keyCount === 1 && /[.!?]$/.test(singleKeyValue.trim());
-			return keyCount > 0 && !loneSentence
-				? lines.slice(i + 1).join("\n")
-				: source;
+			return hasKeyLine ? lines.slice(i + 1).join("\n") : source;
 		}
 		if (line === "") continue;
 		// Every non-blank line inside the block must look like YAML: a key
-		// line, an indented continuation, a list item, or a comment. A prose
-		// line means the opening rule was a horizontal rule in a document,
-		// not frontmatter, so the whole block stays.
-		const keyMatch = line.match(/^[A-Za-z0-9_-]+:\s*(.*)$/);
-		if (keyMatch) {
-			keyCount += 1;
-			singleKeyValue = keyMatch[1];
+		// line, an indented continuation, a list item, or a comment. A plain
+		// prose line means the opening rule was a horizontal rule in a
+		// document, not frontmatter, so the whole block stays. A block whose
+		// lines are all key-shaped is treated as frontmatter even when it
+		// holds a single key: that matches standard Markdown tooling, and
+		// shape alone cannot separate one-key frontmatter from a one-line
+		// "Key: value" paragraph between two rules.
+		if (/^[A-Za-z0-9_-]+:/.test(line)) {
+			hasKeyLine = true;
 		} else if (!/^\s/.test(raw) && !line.startsWith("- ") && !line.startsWith("#")) {
 			return source;
 		}

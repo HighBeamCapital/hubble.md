@@ -15,15 +15,23 @@ Three pieces, each with one job:
 
 1. **Swift shell** (`HubbleQuickLook/PreviewViewController.swift`). A
    `QLPreviewingController` that hosts a `WKWebView`. It reads the file as
-   UTF-8 text, then builds a small HTML page: a script tag that sets
-   `window.__HUBBLE_MD__` (the raw Markdown, JSON-encoded) and
-   `window.__HUBBLE_BASE__` (the folder containing the file), followed by the
-   bundled renderer script inlined into the page. The page loads with
-   `loadHTMLString` and the file's folder as base URL, so relative image
-   paths resolve against the document's own directory. The renderer script
-   is inlined rather than referenced by URL because the page's base URL is
-   the Markdown file's folder, not the extension bundle, and WebKit
-   file-access rules make cross-directory script loads unreliable.
+   text (UTF-8, with BOM-tolerant fallbacks), inlines local images (see
+   below), then builds a small HTML page: a script tag that sets
+   `window.__HUBBLE_MD__` (the Markdown, JSON-encoded with every angle
+   bracket unicode-escaped), followed by the bundled renderer script
+   inlined into the page. The page loads with `loadHTMLString`. The page
+   carries a strict Content Security Policy: no remote loads, scripts and
+   styles only from the inlined page content, images only as data URIs.
+   In-page navigation is cancelled; http and https links open in the
+   default browser.
+
+   Local images are embedded as data URIs by the Swift shell before the
+   renderer runs. The WebContent process of a sandboxed Quick Look
+   extension cannot be granted read access to the Markdown file's folder
+   through the page-loading APIs, so relative image paths cannot resolve
+   at render time; embedding the bytes is the established workaround
+   (QLMarkdown does the same). Only relative paths that stay inside the
+   file's own folder are inlined, up to 10 MB per image.
 
 2. **JS renderer** (`renderer/`). A small markdown-it based module.
    `renderer.mjs` exports `renderMarkdown(md)` and `buildPage(md)`;
@@ -95,9 +103,10 @@ The hook is wired by this key in the `"build"` object of
 ```
 
 The host app also declares the Markdown type itself: the `"mac"` build
-config carries an `extendInfo` entry with a `UTExportedTypeDeclarations`
-for `net.daringfireball.markdown`, so the type is exported by the app and
-not only imported by the extension.
+config carries an `extendInfo` entry with a `UTImportedTypeDeclarations`
+for `net.daringfireball.markdown` (the type belongs to Daring Fireball,
+so the app imports rather than exports it), so the type is declared by
+the app as well as by the extension.
 
 **Open verification item:** the embedded `.appex` must be signed with
 `HubbleQuickLook/HubbleQuickLook.entitlements` (app sandbox plus
@@ -164,6 +173,16 @@ Markdown type declaration, no new dependencies.
 
 ## Known MVP limitations
 
+- Remote images (http and https sources) are not fetched in previews.
+  The extension has no network entitlement and the page policy allows
+  data URIs only: a deliberate privacy choice, since a preview should not
+  make network requests just because a file was selected in Finder.
+  Local relative images are inlined and do render.
+- A leading `---` block whose lines are all key-shaped is treated as
+  frontmatter, matching standard Markdown tooling. A one-line
+  "Key: value" paragraph bracketed by two horizontal rules at the very
+  start of a document is therefore read as frontmatter too; shape alone
+  cannot separate the two.
 - Raw HTML inside a Markdown file is escaped and shown as text, unlike
   MDViewer (and unlike the Hubble editor), which render embedded HTML.
 - No Mermaid diagrams and no KaTeX math yet. Both are Phase 3 candidates

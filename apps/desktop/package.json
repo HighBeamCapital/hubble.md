@@ -105,7 +105,7 @@
 			],
 			"category": "public.app-category.productivity",
 			"extendInfo": {
-				"UTExportedTypeDeclarations": [
+				"UTImportedTypeDeclarations": [
 					{
 						"UTTypeIdentifier": "net.daringfireball.markdown",
 						"UTTypeDescription": "Markdown Document",
