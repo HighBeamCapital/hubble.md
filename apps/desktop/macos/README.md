@@ -116,9 +116,10 @@ the app as well as by the extension.
 
 **Open verification item:** the embedded `.appex` must be signed with
 `HubbleQuickLook/HubbleQuickLook.entitlements` (app sandbox, user-selected
-read-only file access, and the read-only filesystem temporary exception
-that lets the extension read sibling image files for inlining) using the
-same team identity as the
+read-only file access, the read-only filesystem temporary exception
+that lets the extension read sibling image files for inlining, and the
+network client entitlement that sandboxed WKWebView child processes
+need to run) using the same team identity as the
 host app, inside the release sign and notarize step. electron-builder signs
 the app bundle recursively, but whether it picks up an `.appex` added by
 afterPack with the right entitlements has not been verified on a real
@@ -182,10 +183,15 @@ Markdown type declaration, no new dependencies.
 ## Known MVP limitations
 
 - Remote images (http and https sources) are not fetched in previews.
-  The extension has no network entitlement and the page policy allows
-  data URIs only: a deliberate privacy choice, since a preview should not
-  make network requests just because a file was selected in Finder.
-  Local relative images are inlined and do render.
+  The page policy allows data URIs only, and the content security policy
+  (`default-src 'none'`, `img-src data:`) blocks every remote fetch: a
+  deliberate privacy choice, since a preview should not make network
+  requests just because a file was selected in Finder. The extension
+  does carry the `com.apple.security.network.client` entitlement, but
+  only because sandboxed WKWebView child processes need it to run at
+  all; without it the WebContent and GPU processes exit immediately and
+  the preview fails with "web content process terminated". Local
+  relative images are inlined and do render.
 - A leading `---` block whose lines are all YAML-shaped (key lines,
   indented continuations, list items, comments) and which contains at
   least one key line is treated as frontmatter, matching standard

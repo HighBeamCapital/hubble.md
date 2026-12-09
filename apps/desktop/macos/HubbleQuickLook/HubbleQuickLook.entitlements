@@ -16,5 +16,12 @@
 	<array>
 		<string>/</string>
 	</array>
+	<!-- Sandboxed WKWebView needs this for its WebContent and GPU child
+	     processes to run at all: without it they exit immediately and the
+	     preview reports "web content process terminated". It does not open
+	     remote loading: the page CSP (default-src 'none', img-src data:)
+	     still blocks every remote fetch, so rendering stays local-only. -->
+	<key>com.apple.security.network.client</key>
+	<true/>
 </dict>
 </plist>

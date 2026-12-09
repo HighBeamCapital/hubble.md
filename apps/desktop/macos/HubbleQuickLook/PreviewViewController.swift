@@ -246,8 +246,10 @@ final class PreviewViewController: NSViewController, QLPreviewingController, WKN
 	/// body on load. The Content Security Policy blocks remote loads
 	/// outright; the only scripts and styles are the inlined ones, and
 	/// images may only be data URIs (local images arrive through the map,
-	/// and the extension has no network entitlement, so remote images are
-	/// not fetched: a deliberate privacy choice for a preview surface).
+	/// and remote images are not fetched: the page CSP blocks them, and
+	/// the network client entitlement exists only so the sandboxed
+	/// WKWebView child processes can run. A deliberate privacy choice
+	/// for a preview surface).
 	private static func pageHTML(markdown: String, images: [String: String]) -> String {
 		let head = """
 		<head><meta charset="utf-8">
