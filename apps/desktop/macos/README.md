@@ -15,27 +15,29 @@ Three pieces, each with one job:
 
 1. **Swift shell** (`HubbleQuickLook/PreviewViewController.swift`). A
    `QLPreviewingController` that hosts a `WKWebView`. It reads the file as
-   text (UTF-8, with BOM-tolerant fallbacks), inlines local images (see
-   below), then builds a small HTML page: a script tag that sets
-   `window.__HUBBLE_MD__` (the Markdown, JSON-encoded with every angle
-   bracket unicode-escaped), followed by the bundled renderer script
-   inlined into the page. The page loads with `loadHTMLString`. The page
-   carries a strict Content Security Policy: no remote loads, scripts and
-   styles only from the inlined page content, images only as data URIs.
-   In-page navigation is cancelled; http and https links open in the
-   default browser.
+   text (UTF-8, with BOM-tolerant fallbacks), loads the local images the
+   file references (see below), then builds a small HTML page: a script
+   tag that sets `window.__HUBBLE_MD__` (the Markdown, JSON-encoded with
+   every angle bracket unicode-escaped) and `window.__HUBBLE_IMG__` (the
+   image map), followed by the bundled renderer script inlined into the
+   page. The page loads with `loadHTMLString`. The page carries a strict
+   Content Security Policy: no remote loads, scripts and styles only from
+   the inlined page content, images only as data URIs. In-page navigation
+   is cancelled; http and https links open in the default browser.
 
-   Local images are embedded as data URIs by the Swift shell before the
-   renderer runs. The WebContent process of a sandboxed Quick Look
-   extension cannot be granted read access to the Markdown file's folder
-   through the page-loading APIs, so relative image paths cannot resolve
-   at render time; embedding the bytes is the established workaround
-   (QLMarkdown does the same). Reading the sibling files takes the
-   read-only filesystem temporary exception declared in the extension's
-   entitlements, the same mechanism QLMarkdown ships. Only relative paths
-   that stay inside the file's own folder are inlined, up to 10 MB per
-   image, and image syntax inside code blocks or code spans is left
-   untouched.
+   Local images travel as a map from relative path to data URI. The
+   WebContent process of a sandboxed Quick Look extension cannot be
+   granted read access to the Markdown file's folder through the
+   page-loading APIs, so relative image paths cannot resolve at render
+   time; embedding the bytes is the established workaround (QLMarkdown
+   does the same). Reading the sibling files takes the read-only
+   filesystem temporary exception declared in the extension's
+   entitlements, the same mechanism QLMarkdown ships. The Swift side
+   collects every image-shaped source in the text (relative paths only,
+   contained to the file's own folder, up to 10 MB per image); the
+   renderer substitutes data URIs only on the image tokens its parser
+   actually produces, so image syntax inside code samples is collected
+   but never used, and the document text itself is never rewritten.
 
 2. **JS renderer** (`renderer/`). A small markdown-it based module.
    `renderer.mjs` exports `renderMarkdown(md)` and `buildPage(md)`;
@@ -185,8 +187,9 @@ Markdown type declaration, no new dependencies.
   make network requests just because a file was selected in Finder.
   Local relative images are inlined and do render.
 - A leading `---` block whose lines are all YAML-shaped (key lines,
-  indented continuations, list items, comments) is treated as
-  frontmatter, matching standard Markdown tooling. A one-line
+  indented continuations, list items, comments) and which contains at
+  least one key line is treated as frontmatter, matching standard
+  Markdown tooling. A one-line
   "Key: value" paragraph bracketed by two horizontal rules at the very
   start of a document is therefore read as frontmatter too; shape alone
   cannot separate the two.

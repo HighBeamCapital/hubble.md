@@ -74,6 +74,22 @@ test("inlined data URI images render across image types", () => {
 	assert.ok(png.includes('<img src="data:image/png;base64,'), png);
 });
 
+test("host image map substitutes parsed images only", () => {
+	const images = { "pic chart.png": "data:image/png;base64,AAAA" };
+	const html = renderMarkdown("![chart](pic%20chart.png)\n", images);
+	assert.ok(html.includes('<img src="data:image/png;base64,AAAA"'), html);
+	// The same reference inside a code fence is text, never an image
+	// token, so the map is not consulted and nothing is substituted.
+	const fenced = renderMarkdown("```\n![chart](pic%20chart.png)\n```\n", images);
+	assert.ok(!fenced.includes("base64,AAAA"), fenced);
+	// A text link to the same path keeps its real target.
+	const linked = renderMarkdown("[see the chart](pic%20chart.png)\n", images);
+	assert.ok(!linked.includes("base64,AAAA"), linked);
+	// Reference-style images resolve through the same token path.
+	const ref = renderMarkdown("![chart][c]\n\n[c]: pic%20chart.png\n", images);
+	assert.ok(ref.includes('<img src="data:image/png;base64,AAAA"'), ref);
+});
+
 test("dangerous link protocols are still rejected", () => {
 	const html = renderMarkdown("[click](javascript:alert(1))\n");
 	assert.ok(!html.includes('href="javascript:'), html);

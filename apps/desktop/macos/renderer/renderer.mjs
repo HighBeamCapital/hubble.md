@@ -59,8 +59,36 @@ export function stripFrontmatter(source) {
 }
 
 /** Render Markdown source to an HTML fragment. */
-export function renderMarkdown(source) {
-	return md.render(stripFrontmatter(String(source ?? "")));
+// Local images reach the renderer as a lookup table from the host: the
+// Swift side reads the image files (the WebView never could) and maps
+// each decoded relative path to a data URI. Substitution happens here,
+// on markdown-it's parsed image tokens, so image syntax inside code
+// blocks, code spans, and plain text is never touched: only tokens the
+// parser itself decided are images get the data URI. The token's src is
+// URL-normalized by markdown-it, so the lookup decodes it first, which
+// matches the host's decoded-path keys.
+const defaultImageRule = md.renderer.rules.image;
+md.renderer.rules.image = (tokens, idx, options, env, self) => {
+	const token = tokens[idx];
+	const srcIndex = token.attrIndex("src");
+	if (srcIndex >= 0 && env && typeof env.images === "object" && env.images !== null) {
+		const src = token.attrs[srcIndex][1];
+		let decoded = src;
+		try {
+			decoded = decodeURIComponent(src);
+		} catch {
+			// A malformed escape sequence keeps the raw src as the key.
+		}
+		const uri = env.images[decoded] ?? env.images[src];
+		if (typeof uri === "string") {
+			token.attrs[srcIndex][1] = uri;
+		}
+	}
+	return defaultImageRule(tokens, idx, options, env, self);
+};
+
+export function renderMarkdown(source, images = {}) {
+	return md.render(stripFrontmatter(String(source ?? "")), { images });
 }
 
 // Reading typography for the preview. One stylesheet serves both the static

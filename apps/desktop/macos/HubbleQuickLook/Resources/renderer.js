@@ -5784,8 +5784,26 @@
     }
     return source;
   }
-  function renderMarkdown(source) {
-    return md.render(stripFrontmatter(String(source ?? "")));
+  var defaultImageRule = md.renderer.rules.image;
+  md.renderer.rules.image = (tokens, idx, options, env, self) => {
+    const token = tokens[idx];
+    const srcIndex = token.attrIndex("src");
+    if (srcIndex >= 0 && env && typeof env.images === "object" && env.images !== null) {
+      const src = token.attrs[srcIndex][1];
+      let decoded = src;
+      try {
+        decoded = decodeURIComponent(src);
+      } catch {
+      }
+      const uri = env.images[decoded] ?? env.images[src];
+      if (typeof uri === "string") {
+        token.attrs[srcIndex][1] = uri;
+      }
+    }
+    return defaultImageRule(tokens, idx, options, env, self);
+  };
+  function renderMarkdown(source, images = {}) {
+    return md.render(stripFrontmatter(String(source ?? "")), { images });
   }
   var PAGE_CSS = `
 :root {
@@ -5893,10 +5911,11 @@ hr {
     style.textContent = PAGE_CSS;
     document.head.appendChild(style);
     const source = typeof window.__HUBBLE_MD__ === "string" ? window.__HUBBLE_MD__ : "";
+    const images = typeof window.__HUBBLE_IMG__ === "object" && window.__HUBBLE_IMG__ !== null ? window.__HUBBLE_IMG__ : {};
     try {
       const article = document.createElement("article");
       article.className = "markdown-body";
-      article.innerHTML = renderMarkdown(source);
+      article.innerHTML = renderMarkdown(source, images);
       document.body.replaceChildren(article);
     } catch {
       const pre = document.createElement("pre");
