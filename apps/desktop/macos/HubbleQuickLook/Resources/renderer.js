@@ -5763,6 +5763,8 @@
     linkify: true,
     breaks: false
   }).use(import_markdown_it_task_lists.default, { label: true });
+  var defaultValidateLink = md.validateLink.bind(md);
+  md.validateLink = (url) => url.startsWith("data:image/") ? true : defaultValidateLink(url);
   function stripFrontmatter(source) {
     const lines = source.split(/\r?\n/);
     if (lines.length < 3 || lines[0].trim() !== "---") return source;

@@ -67,6 +67,18 @@ test("raw HTML is escaped, not passed through", () => {
 	assert.ok(html.includes("&lt;script&gt;"), html);
 });
 
+test("inlined data URI images render across image types", () => {
+	const svg = renderMarkdown("![icon](data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=)\n");
+	assert.ok(svg.includes('<img src="data:image/svg+xml;base64,'), svg);
+	const png = renderMarkdown("![dot](data:image/png;base64,iVBORw0KGgo=)\n");
+	assert.ok(png.includes('<img src="data:image/png;base64,'), png);
+});
+
+test("dangerous link protocols are still rejected", () => {
+	const html = renderMarkdown("[click](javascript:alert(1))\n");
+	assert.ok(!html.includes('href="javascript:'), html);
+});
+
 test("heading and link render", () => {
 	const html = renderMarkdown("# Title\n\n[Hubble](https://example.com)\n");
 	assert.ok(html.includes("<h1"), html);

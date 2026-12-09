@@ -30,8 +30,12 @@ Three pieces, each with one job:
    extension cannot be granted read access to the Markdown file's folder
    through the page-loading APIs, so relative image paths cannot resolve
    at render time; embedding the bytes is the established workaround
-   (QLMarkdown does the same). Only relative paths that stay inside the
-   file's own folder are inlined, up to 10 MB per image.
+   (QLMarkdown does the same). Reading the sibling files takes the
+   read-only filesystem temporary exception declared in the extension's
+   entitlements, the same mechanism QLMarkdown ships. Only relative paths
+   that stay inside the file's own folder are inlined, up to 10 MB per
+   image, and image syntax inside code blocks or code spans is left
+   untouched.
 
 2. **JS renderer** (`renderer/`). A small markdown-it based module.
    `renderer.mjs` exports `renderMarkdown(md)` and `buildPage(md)`;
@@ -109,8 +113,10 @@ so the app imports rather than exports it), so the type is declared by
 the app as well as by the extension.
 
 **Open verification item:** the embedded `.appex` must be signed with
-`HubbleQuickLook/HubbleQuickLook.entitlements` (app sandbox plus
-user-selected read-only file access) using the same team identity as the
+`HubbleQuickLook/HubbleQuickLook.entitlements` (app sandbox, user-selected
+read-only file access, and the read-only filesystem temporary exception
+that lets the extension read sibling image files for inlining) using the
+same team identity as the
 host app, inside the release sign and notarize step. electron-builder signs
 the app bundle recursively, but whether it picks up an `.appex` added by
 afterPack with the right entitlements has not been verified on a real
@@ -178,7 +184,8 @@ Markdown type declaration, no new dependencies.
   data URIs only: a deliberate privacy choice, since a preview should not
   make network requests just because a file was selected in Finder.
   Local relative images are inlined and do render.
-- A leading `---` block whose lines are all key-shaped is treated as
+- A leading `---` block whose lines are all YAML-shaped (key lines,
+  indented continuations, list items, comments) is treated as
   frontmatter, matching standard Markdown tooling. A one-line
   "Key: value" paragraph bracketed by two horizontal rules at the very
   start of a document is therefore read as frontmatter too; shape alone

@@ -1,9 +1,9 @@
 import { PAGE_CSS, renderMarkdown } from "./renderer.mjs";
 
-// Browser entry for the Quick Look extension page. The Swift host injects two
-// globals before this script runs: window.__HUBBLE_MD__ (the raw Markdown)
-// and window.__HUBBLE_BASE__ (the folder containing the file, for reference).
-// Rendering happens here, in the page, so the Swift side stays a thin shell.
+// Browser entry for the Quick Look extension page. The Swift host injects
+// one global before this script runs: window.__HUBBLE_MD__ (the Markdown,
+// with local images already inlined as data URIs by the host). Rendering
+// happens here, in the page, so the Swift side stays a thin shell.
 function start() {
 	const style = document.createElement("style");
 	style.textContent = PAGE_CSS;

@@ -11,6 +11,16 @@ const md = new MarkdownIt({
 	breaks: false,
 }).use(taskLists, { label: true });
 
+// markdown-it's default link validation only allows a few data: image
+// types (png, jpeg, gif, webp) and prints any other data URI as literal
+// text. The Swift host inlines local images as data URIs across a wider
+// set of image types (svg, bmp, avif, and others), so accept any
+// data:image/ URL here. Browsers cannot execute script from an <img>
+// data URI, and every other protocol keeps the default validation.
+const defaultValidateLink = md.validateLink.bind(md);
+md.validateLink = (url) =>
+	url.startsWith("data:image/") ? true : defaultValidateLink(url);
+
 /**
  * Remove a leading YAML frontmatter block, if present.
  *
