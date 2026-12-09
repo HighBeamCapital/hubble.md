@@ -183,15 +183,17 @@ Markdown type declaration, no new dependencies.
 ## Known MVP limitations
 
 - Remote images (http and https sources) are not fetched in previews.
-  The page policy allows data URIs only, and the content security policy
-  (`default-src 'none'`, `img-src data:`) blocks every remote fetch: a
-  deliberate privacy choice, since a preview should not make network
-  requests just because a file was selected in Finder. The extension
-  does carry the `com.apple.security.network.client` entitlement, but
-  only because sandboxed WKWebView child processes need it to run at
-  all; without it the WebContent and GPU processes exit immediately and
-  the preview fails with "web content process terminated". Local
-  relative images are inlined and do render.
+  The page's content security policy (`default-src 'none'`, `img-src
+  data:`, `font-src data:`) blocks every remote fetch: a deliberate
+  privacy choice, since a preview should not make network requests just
+  because a file was selected in Finder. The extension does carry the
+  `com.apple.security.network.client` entitlement, but only because
+  sandboxed WKWebView child processes need it to run at all; without it
+  the WebContent and GPU processes exit immediately and the preview
+  fails with "web content process terminated". With that entitlement in
+  place, the CSP is the only barrier against remote loads, so it must
+  not be loosened without a privacy review. Local relative images are
+  inlined and do render.
 - A leading `---` block whose lines are all YAML-shaped (key lines,
   indented continuations, list items, comments) and which contains at
   least one key line is treated as frontmatter, matching standard
