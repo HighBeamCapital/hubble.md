@@ -47,6 +47,13 @@ test("a leading horizontal rule is not mistaken for frontmatter", () => {
 	assert.ok(html.includes("After a rule"), html);
 });
 
+test("prose after a rule is not stripped as frontmatter", () => {
+	const source = "---\nNote: this paragraph is the document, not metadata.\n---\n# Hello\n";
+	const html = renderMarkdown(source);
+	assert.ok(html.includes("this paragraph is the document"), html);
+	assert.ok(html.includes("<h1"), html);
+});
+
 test("raw HTML is escaped, not passed through", () => {
 	const html = renderMarkdown("Text <script>alert(1)</script> here\n");
 	assert.ok(!html.includes("<script>"), html);

@@ -87,13 +87,17 @@ missing it logs a warning and continues, unless the environment variable
 `HUBBLE_REQUIRE_QUICKLOOK=1` is set, in which case packaging fails. Release
 builds should set that variable.
 
-To enable the hook, add this key to the `"build"` object in
-`apps/desktop/package.json` (not yet applied, so this folder can land ahead
-of the packaging change):
+The hook is wired by this key in the `"build"` object of
+`apps/desktop/package.json` (applied in the same change as this folder):
 
 ```json
 "afterPack": "scripts/afterPack.cjs"
 ```
+
+The host app also declares the Markdown type itself: the `"mac"` build
+config carries an `extendInfo` entry with a `UTExportedTypeDeclarations`
+for `net.daringfireball.markdown`, so the type is exported by the app and
+not only imported by the extension.
 
 **Open verification item:** the embedded `.appex` must be signed with
 `HubbleQuickLook/HubbleQuickLook.entitlements` (app sandbox plus
@@ -110,16 +114,22 @@ support as unproven; unsigned local builds work for development testing.
 2. Build or locate a Hubble app bundle, then copy the extension in:
 
    ```sh
+   mkdir -p /path/to/Hubble.app/Contents/PlugIns
    cp -R macos/build/HubbleQuickLook.appex \
      /path/to/Hubble.app/Contents/PlugIns/
    ```
 
-3. For a local unsigned test build, ad hoc sign the extension and re-sign
-   the app so Launch Services accepts the bundle:
+3. For a local unsigned test build, ad hoc sign the extension WITH its
+   entitlements first, then re-sign the app. Order and flags matter: an app
+   extension is only loaded when its signature carries the app-sandbox
+   entitlement, and a `--deep` pass over the app would re-sign the nested
+   extension without it, so the app pass must not use `--deep`.
 
    ```sh
-   codesign --force --deep --sign - /path/to/Hubble.app/Contents/PlugIns/HubbleQuickLook.appex
-   codesign --force --deep --sign - /path/to/Hubble.app
+   codesign --force --sign - \
+     --entitlements macos/HubbleQuickLook/HubbleQuickLook.entitlements \
+     /path/to/Hubble.app/Contents/PlugIns/HubbleQuickLook.appex
+   codesign --force --sign - /path/to/Hubble.app
    ```
 
 4. Launch Hubble once so Launch Services registers the extension, then
@@ -148,7 +158,9 @@ kept out of the desktop app's own dependency tree:
 - `markdown-it-task-lists` for GitHub style task list checkboxes.
 - `esbuild` for bundling the renderer into one file.
 
-Nothing in the root or `apps/desktop` `package.json` changes for this MVP.
+The root `package.json` is untouched. The desktop `package.json` changes
+only in its build config: the `afterPack` wiring above and the host app
+Markdown type declaration, no new dependencies.
 
 ## Known MVP limitations
 

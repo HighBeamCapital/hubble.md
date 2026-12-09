@@ -5766,13 +5766,23 @@
   function stripFrontmatter(source) {
     const lines = source.split(/\r?\n/);
     if (lines.length < 3 || lines[0].trim() !== "---") return source;
-    let hasKeyLine = false;
+    let keyCount = 0;
+    let singleKeyValue = "";
     for (let i = 1; i < lines.length; i++) {
-      const line = lines[i].trim();
+      const raw = lines[i];
+      const line = raw.trim();
       if (line === "---" || line === "...") {
-        return hasKeyLine ? lines.slice(i + 1).join("\n") : source;
+        const loneSentence = keyCount === 1 && /[.!?]$/.test(singleKeyValue.trim());
+        return keyCount > 0 && !loneSentence ? lines.slice(i + 1).join("\n") : source;
       }
-      if (/^[A-Za-z0-9_-]+:/.test(line)) hasKeyLine = true;
+      if (line === "") continue;
+      const keyMatch = line.match(/^[A-Za-z0-9_-]+:\s*(.*)$/);
+      if (keyMatch) {
+        keyCount += 1;
+        singleKeyValue = keyMatch[1];
+      } else if (!/^\s/.test(raw) && !line.startsWith("- ") && !line.startsWith("#")) {
+        return source;
+      }
     }
     return source;
   }

@@ -103,7 +103,25 @@
 				"dmg",
 				"zip"
 			],
-			"category": "public.app-category.productivity"
+			"category": "public.app-category.productivity",
+			"extendInfo": {
+				"UTExportedTypeDeclarations": [
+					{
+						"UTTypeIdentifier": "net.daringfireball.markdown",
+						"UTTypeDescription": "Markdown Document",
+						"UTTypeConformsTo": [
+							"public.plain-text"
+						],
+						"UTTypeTagSpecification": {
+							"public.filename-extension": [
+								"md",
+								"markdown",
+								"mdown"
+							]
+						}
+					}
+				]
+			}
 		},
 		"win": {
 			"icon": "assets/icon-master-1024.png",
