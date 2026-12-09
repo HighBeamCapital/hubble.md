@@ -48,7 +48,8 @@ test("a leading horizontal rule is not mistaken for frontmatter", () => {
 });
 
 test("plain prose after a rule is not stripped as frontmatter", () => {
-	const source = "---\nThis paragraph is the document, not metadata.\n---\n# Hello\n";
+	const source =
+		"---\nThis paragraph is the document, not metadata.\n---\n# Hello\n";
 	const html = renderMarkdown(source);
 	assert.ok(html.includes("This paragraph is the document"), html);
 	assert.ok(html.includes("<h1"), html);
@@ -68,7 +69,9 @@ test("raw HTML is escaped, not passed through", () => {
 });
 
 test("inlined data URI images render across image types", () => {
-	const svg = renderMarkdown("![icon](data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=)\n");
+	const svg = renderMarkdown(
+		"![icon](data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=)\n",
+	);
 	assert.ok(svg.includes('<img src="data:image/svg+xml;base64,'), svg);
 	const png = renderMarkdown("![dot](data:image/png;base64,iVBORw0KGgo=)\n");
 	assert.ok(png.includes('<img src="data:image/png;base64,'), png);
@@ -80,7 +83,10 @@ test("host image map substitutes parsed images only", () => {
 	assert.ok(html.includes('<img src="data:image/png;base64,AAAA"'), html);
 	// The same reference inside a code fence is text, never an image
 	// token, so the map is not consulted and nothing is substituted.
-	const fenced = renderMarkdown("```\n![chart](pic%20chart.png)\n```\n", images);
+	const fenced = renderMarkdown(
+		"```\n![chart](pic%20chart.png)\n```\n",
+		images,
+	);
 	assert.ok(!fenced.includes("base64,AAAA"), fenced);
 	// A text link to the same path keeps its real target.
 	const linked = renderMarkdown("[see the chart](pic%20chart.png)\n", images);
