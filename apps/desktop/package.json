@@ -79,6 +79,7 @@
 		"vitest": "^3.2.4"
 	},
 	"build": {
+		"afterPack": "scripts/afterPack.cjs",
 		"appId": "com.benholmes.hubblemd.desktop",
 		"productName": "Hubble",
 		"directories": {

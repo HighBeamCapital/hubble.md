@@ -1,0 +1,164 @@
+# Hubble Quick Look for Mac
+
+A native macOS Quick Look preview extension for Markdown files, modeled on
+MDViewer's Finder integration. Select a `.md`, `.markdown`, or `.mdown` file
+in Finder, press Space (or just look at the preview pane), and get a rendered
+reading view: headings, tables, code blocks, task lists, and images, without
+launching the full Hubble editor.
+
+This is Phase 1 (MVP). It covers previewing only. Editing still happens in
+Hubble itself.
+
+## Architecture
+
+Three pieces, each with one job:
+
+1. **Swift shell** (`HubbleQuickLook/PreviewViewController.swift`). A
+   `QLPreviewingController` that hosts a `WKWebView`. It reads the file as
+   UTF-8 text, then builds a small HTML page: a script tag that sets
+   `window.__HUBBLE_MD__` (the raw Markdown, JSON-encoded) and
+   `window.__HUBBLE_BASE__` (the folder containing the file), followed by the
+   bundled renderer script inlined into the page. The page loads with
+   `loadHTMLString` and the file's folder as base URL, so relative image
+   paths resolve against the document's own directory. The renderer script
+   is inlined rather than referenced by URL because the page's base URL is
+   the Markdown file's folder, not the extension bundle, and WebKit
+   file-access rules make cross-directory script loads unreliable.
+
+2. **JS renderer** (`renderer/`). A small markdown-it based module.
+   `renderer.mjs` exports `renderMarkdown(md)` and `buildPage(md)`;
+   `main.js` is the in-page entry that reads `window.__HUBBLE_MD__`, renders
+   it into the body, and falls back to escaped raw text in a `<pre>` if
+   rendering ever throws. Raw HTML in the source is escaped
+   (`html: false` in markdown-it): a preview surface should not execute
+   markup from an arbitrary downloaded file. `build.mjs` bundles the entry
+   with esbuild into a single IIFE at
+   `HubbleQuickLook/Resources/renderer.js`, which the Xcode target ships as
+   a resource. Styling is one stylesheet shared by the page and the static
+   `buildPage` output, with light and dark variants via
+   `prefers-color-scheme`.
+
+3. **Xcode project** (`HubbleQuickLook.xcodeproj`). One app-extension target
+   producing `HubbleQuickLook.appex`, bundle id
+   `com.benholmes.hubblemd.desktop.quicklook` (the host app is
+   `com.benholmes.hubblemd.desktop`). It builds standalone, with no host app
+   target:
+
+   ```sh
+   xcodebuild -project HubbleQuickLook.xcodeproj -scheme HubbleQuickLook \
+     -configuration Release build
+   ```
+
+   The target declares support for the `net.daringfireball.markdown` UTI in
+   its `Info.plist`, including a `UTImportedTypeDeclarations` entry mapping
+   the `md`, `markdown`, and `mdown` extensions to that UTI. Signing is off
+   in the project (`CODE_SIGNING_ALLOWED = NO`); the release pipeline signs
+   the extension with the app (see Packaging below). Deployment target is
+   macOS 13.0, matching MDViewer's floor.
+
+## Building
+
+From `apps/desktop`:
+
+```sh
+./scripts/build-quicklook.sh
+```
+
+The script is macOS only and does three things:
+
+1. Installs the renderer dependencies and bundles `renderer.js`
+   (`npm ci` when a lockfile is present, otherwise `npm install`, then
+   `npm run build` in `macos/renderer`).
+2. Builds the extension in Release with `xcodebuild`, using
+   `macos/build/DerivedData` as the derived data path.
+3. Copies the product to `macos/build/HubbleQuickLook.appex`, which is where
+   the packaging hook looks for it.
+
+Renderer tests run from `macos/renderer` with `npm test` (plain Node
+assertions against `renderMarkdown` and `buildPage`).
+
+## Packaging
+
+electron-builder cannot build Xcode targets, so the extension is embedded by
+an afterPack hook, `apps/desktop/scripts/afterPack.cjs`. On darwin builds it
+copies `macos/build/HubbleQuickLook.appex` into
+`Hubble.app/Contents/PlugIns/HubbleQuickLook.appex`. If the `.appex` is
+missing it logs a warning and continues, unless the environment variable
+`HUBBLE_REQUIRE_QUICKLOOK=1` is set, in which case packaging fails. Release
+builds should set that variable.
+
+To enable the hook, add this key to the `"build"` object in
+`apps/desktop/package.json` (not yet applied, so this folder can land ahead
+of the packaging change):
+
+```json
+"afterPack": "scripts/afterPack.cjs"
+```
+
+**Open verification item:** the embedded `.appex` must be signed with
+`HubbleQuickLook/HubbleQuickLook.entitlements` (app sandbox plus
+user-selected read-only file access) using the same team identity as the
+host app, inside the release sign and notarize step. electron-builder signs
+the app bundle recursively, but whether it picks up an `.appex` added by
+afterPack with the right entitlements has not been verified on a real
+release build yet. Until that is confirmed, treat signed-distribution
+support as unproven; unsigned local builds work for development testing.
+
+## Testing manually on a Mac
+
+1. Build the extension: `./scripts/build-quicklook.sh` from `apps/desktop`.
+2. Build or locate a Hubble app bundle, then copy the extension in:
+
+   ```sh
+   cp -R macos/build/HubbleQuickLook.appex \
+     /path/to/Hubble.app/Contents/PlugIns/
+   ```
+
+3. For a local unsigned test build, ad hoc sign the extension and re-sign
+   the app so Launch Services accepts the bundle:
+
+   ```sh
+   codesign --force --deep --sign - /path/to/Hubble.app/Contents/PlugIns/HubbleQuickLook.appex
+   codesign --force --deep --sign - /path/to/Hubble.app
+   ```
+
+4. Launch Hubble once so Launch Services registers the extension, then
+   reset the Quick Look cache:
+
+   ```sh
+   qlmanage -r
+   ```
+
+5. Preview a file from the terminal, or select one in Finder and press
+   Space:
+
+   ```sh
+   qlmanage -p /path/to/somefile.md
+   ```
+
+   The Finder preview pane (View, Show Preview) should show the same
+   rendered output without pressing Space.
+
+## Dependencies
+
+New dependencies live in `macos/renderer/package.json` as devDependencies,
+kept out of the desktop app's own dependency tree:
+
+- `markdown-it` for Markdown parsing and rendering.
+- `markdown-it-task-lists` for GitHub style task list checkboxes.
+- `esbuild` for bundling the renderer into one file.
+
+Nothing in the root or `apps/desktop` `package.json` changes for this MVP.
+
+## Known MVP limitations
+
+- Raw HTML inside a Markdown file is escaped and shown as text, unlike
+  MDViewer (and unlike the Hubble editor), which render embedded HTML.
+- No Mermaid diagrams and no KaTeX math yet. Both are Phase 3 candidates
+  and would be added to the shared renderer first.
+- YAML frontmatter is stripped, not rendered. A future pass could show it
+  as a properties header the way Hubble's editor does.
+- Signing and entitlements for the embedded extension in a notarized
+  release build are not yet verified (see Packaging).
+- Only the preview extension is included. There is no thumbnail extension,
+  so Finder icons for Markdown files are unchanged.
