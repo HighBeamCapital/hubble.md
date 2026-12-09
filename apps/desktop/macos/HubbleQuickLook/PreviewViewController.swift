@@ -232,8 +232,7 @@ final class PreviewViewController: NSViewController, QLPreviewingController, WKN
 		// one image.
 		guard let handle = try? FileHandle(forReadingFrom: fileURL) else { return nil }
 		defer { try? handle.close() }
-		guard let data = try? handle.read(upToCount: maxImageBytes + 1),
-			let bytes = data,
+		guard let bytes = try? handle.read(upToCount: maxImageBytes + 1),
 			!bytes.isEmpty,
 			bytes.count <= maxImageBytes
 		else { return nil }
