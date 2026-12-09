@@ -36,7 +36,11 @@ export default defineConfig(async () => ({
 		// The Quick Look renderer tests are a standalone node:test-style
 		// suite with their own runner (macos/renderer/package.json); the
 		// desktop test script runs them with node after vitest. Collecting
-		// them here would fail with "No test suite found".
-		exclude: [...configDefaults.exclude, "macos/**"],
+		// them here would fail with "No test suite found". The renderer's
+		// markdown-it versions are declared both in this package's
+		// devDependencies (so a root install resolves them here) and in
+		// macos/renderer/package.json (for its standalone install); keep
+		// the two in sync.
+		exclude: [...configDefaults.exclude, "macos/renderer/**"],
 	},
 }));
