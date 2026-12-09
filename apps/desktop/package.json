@@ -79,6 +79,7 @@
 		"vitest": "^3.2.4"
 	},
 	"build": {
+		"afterPack": "scripts/afterPack.cjs",
 		"appId": "com.benholmes.hubblemd.desktop",
 		"productName": "Hubble",
 		"directories": {
@@ -102,7 +103,25 @@
 				"dmg",
 				"zip"
 			],
-			"category": "public.app-category.productivity"
+			"category": "public.app-category.productivity",
+			"extendInfo": {
+				"UTImportedTypeDeclarations": [
+					{
+						"UTTypeIdentifier": "net.daringfireball.markdown",
+						"UTTypeDescription": "Markdown Document",
+						"UTTypeConformsTo": [
+							"public.plain-text"
+						],
+						"UTTypeTagSpecification": {
+							"public.filename-extension": [
+								"md",
+								"markdown",
+								"mdown"
+							]
+						}
+					}
+				]
+			}
 		},
 		"win": {
 			"icon": "assets/icon-master-1024.png",

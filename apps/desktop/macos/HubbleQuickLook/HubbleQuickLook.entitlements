@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.app-sandbox</key>
+	<true/>
+	<key>com.apple.security.files.user-selected.read-only</key>
+	<true/>
+	<!-- The previewed file is user-indicated, but its sibling image files
+	     are not, so the sandbox would deny the reads that image inlining
+	     depends on. This read-only exception for the filesystem root is
+	     the same mechanism QLMarkdown ships for the same job. It grants
+	     reads only, and the inliner still confines itself to the
+	     previewed file's own folder. -->
+	<key>com.apple.security.temporary-exception.files.absolute-path.read-only</key>
+	<array>
+		<string>/</string>
+	</array>
+</dict>
+</plist>
