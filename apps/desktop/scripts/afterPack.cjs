@@ -244,6 +244,10 @@ async function resolveSigning(context) {
 			);
 		}
 		if (found) return { identity: found.hash, keychainFile };
+		console.warn(
+			"[hubble] No signing identity found in the keychain; " +
+				"signing the Quick Look extension ad hoc.",
+		);
 	}
 	return { identity: "-", keychainFile };
 }
