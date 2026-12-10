@@ -66,8 +66,8 @@ Three pieces, each with one job:
    The target declares support for the `net.daringfireball.markdown` UTI in
    its `Info.plist`, including a `UTImportedTypeDeclarations` entry mapping
    the `md`, `markdown`, and `mdown` extensions to that UTI. Signing is off
-   in the project (`CODE_SIGNING_ALLOWED = NO`); the release pipeline signs
-   the extension with the app (see Packaging below). Deployment target is
+   in the project (`CODE_SIGNING_ALLOWED = NO`); the packaging hook signs
+   the extension as it embeds it (see Packaging below). Deployment target is
    macOS 13.0, matching MDViewer's floor.
 
 ## Building
@@ -96,7 +96,8 @@ assertions against `renderMarkdown` and `buildPage`).
 electron-builder cannot build Xcode targets, so the extension is embedded by
 an afterPack hook, `apps/desktop/scripts/afterPack.cjs`. On darwin builds it
 copies `macos/build/HubbleQuickLook.appex` into
-`Hubble.app/Contents/PlugIns/HubbleQuickLook.appex`. If the `.appex` is
+`Hubble.app/Contents/PlugIns/HubbleQuickLook.appex` and signs the embedded
+copy (see Signing below). If the `.appex` is
 missing it logs a warning and continues, unless the environment variable
 `HUBBLE_REQUIRE_QUICKLOOK=1` is set, in which case packaging fails. Release
 builds should set that variable.
@@ -114,17 +115,50 @@ for `net.daringfireball.markdown` (the type belongs to Daring Fireball,
 so the app imports rather than exports it), so the type is declared by
 the app as well as by the extension.
 
-**Open verification item:** the embedded `.appex` must be signed with
+**Signing.** The hook signs the embedded `.appex` itself, with
 `HubbleQuickLook/HubbleQuickLook.entitlements` (app sandbox, user-selected
 read-only file access, the read-only filesystem temporary exception
 that lets the extension read sibling image files for inlining, and the
 network client entitlement that sandboxed WKWebView child processes
-need to run) using the same team identity as the
-host app, inside the release sign and notarize step. electron-builder signs
-the app bundle recursively, but whether it picks up an `.appex` added by
-afterPack with the right entitlements has not been verified on a real
-release build yet. Until that is confirmed, treat signed-distribution
-support as unproven; unsigned local builds work for development testing.
+need to run). This has to happen in the hook: electron-builder's signing
+pass never signs the extension. app-builder-lib excludes everything under
+`Contents/PlugIns` from the files it signs, and because the Xcode target
+builds with signing off, the staged `.appex` has no bundle signature at
+all. Left unsigned, it makes codesign refuse to sign the app itself
+("code object is not signed at all", in the `.appex` subcomponent;
+verified on a real `bundle:mac` run). Signed by the hook first, the
+extension is simply sealed into the app as a resource by the app pass,
+which leaves its signature and entitlements untouched.
+
+The hook resolves the signing identity by mirroring electron-builder's
+own flow (app-builder-lib's `MacPackager.sign` and
+`macCodeSign.findIdentity`), so the extension gets the identity the app
+is about to get. Builds electron-builder itself does not sign stay
+unsigned here too: a non-macOS host, and pull request builds (unless
+`CSC_FOR_PULL_REQUEST` opts in), skip signing entirely, extension
+included. The mac config `identity` is the qualifier: an explicit
+`"identity": null` opts the whole build out of signing before any
+environment variable is consulted, and the hook then leaves the
+extension unsigned to match. Otherwise the effective name is the
+qualifier or `CSC_NAME`; a name is matched against the keychain in
+electron-builder's certificate type order and the match's SHA-1 hash is
+what codesign receives. With no name, discovery runs only when
+`CSC_IDENTITY_AUTO_DISCOVERY` is not `"false"`. A certificate supplied
+through `CSC_LINK` is imported by electron-builder into a temporary
+keychain during its signing step; the hook obtains that same keychain
+from the packager up front and searches and signs against it. If nothing
+resolves, the hook falls back to an ad hoc signature with a warning, as
+electron-builder does on the arm64 and universal targets. With a real
+identity it applies the timestamp and hardened runtime settings read
+from the same mac options the app pass uses.
+
+A notarized public release additionally needs a Developer ID Application
+identity in the keychain (the current development Mac has only an Apple
+Development identity, so its builds are signed for local use, not
+distribution). With a Developer ID identity present, or named through
+`CSC_NAME` or the mac config, the hook and electron-builder both pick it
+up; notarization itself is a separate electron-builder setting and is
+not configured here yet.
 
 ## Testing manually on a Mac
 
