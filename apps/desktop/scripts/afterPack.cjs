@@ -28,6 +28,10 @@ const path = require("node:path");
 // pinned by this repo), so the extension ends up with the same identity the
 // app is about to get:
 //
+// - MacPackager.sign first checks isSignAllowed: no signing on a non-macOS
+//   host, and none in a pull request build unless CSC_FOR_PULL_REQUEST
+//   opts in. The hook applies the same gate, so it never creates the
+//   CSC_LINK keychain or signs in a build whose app stays unsigned.
 // - The mac config "identity" is the qualifier. An explicit null skips
 //   signing entirely, before any environment variable is consulted.
 // - The effective name is the qualifier, or CSC_NAME when no qualifier is
@@ -124,17 +128,46 @@ function findByType(identities, type, name) {
 	return null;
 }
 
-function searchIdentities(keychainFile, name) {
+function searchIdentities(keychainFile, name, options) {
 	const identities = listIdentities(keychainFile);
-	// Certificate type order for a distribution build, plus the extra
-	// "Mac Developer" attempt electron-builder makes afterwards.
-	return (
-		findByType(identities, "Developer ID Application", name) ??
-		findByType(identities, "Mac Developer", name)
-	);
+	// Certificate type order from getCertificateTypes, plus the extra
+	// "Mac Developer" attempt MacPackager.sign makes for a build whose
+	// type is neither development nor explicitly distribution.
+	const isDevelopment = options.type === "development";
+	const types = isDevelopment
+		? ["Mac Developer", "Developer ID Application"]
+		: ["Developer ID Application"];
+	for (const type of types) {
+		const found = findByType(identities, type, name);
+		if (found) return found;
+	}
+	if (!isDevelopment && options.type !== "distribution") {
+		return findByType(identities, "Mac Developer", name);
+	}
+	return null;
+}
+
+// Mirror of app-builder-lib's isSignAllowed check, which MacPackager.sign
+// runs before it looks at any identity: signing is skipped on a non-macOS
+// host, and in a pull request build unless CSC_FOR_PULL_REQUEST opts in.
+// The hook applies the same gate so it never creates the CSC_LINK
+// keychain, or signs the extension, in a build whose app stays unsigned.
+function isSignAllowed() {
+	if (process.platform !== "darwin") return false;
+	const isSet = (value) => Boolean(value) && value !== "false";
+	const isPullRequest =
+		isSet(process.env.TRAVIS_PULL_REQUEST) ||
+		isSet(process.env.CIRCLE_PULL_REQUEST) ||
+		isSet(process.env.BITRISE_PULL_REQUEST) ||
+		isSet(process.env.APPVEYOR_PULL_REQUEST_NUMBER) ||
+		isSet(process.env.GITHUB_BASE_REF);
+	if (!isPullRequest) return true;
+	const cscForPr = process.env.CSC_FOR_PULL_REQUEST?.trim();
+	return cscForPr === "true" || cscForPr === "" || cscForPr === "1";
 }
 
 async function resolveSigning(context) {
+	if (!isSignAllowed()) return null;
 	const options = context.packager.platformSpecificBuildOptions ?? {};
 	const qualifier = options.identity;
 	if (qualifier === null) return null;
@@ -158,7 +191,11 @@ async function resolveSigning(context) {
 		);
 	}
 
-	const name = qualifier || process.env.CSC_NAME || null;
+	// findIdentity treats a whitespace-only name as unset and trims any
+	// other name before matching; do the same, so a CSC_NAME with a
+	// trailing newline from a CI secret still matches.
+	const rawName = qualifier || process.env.CSC_NAME;
+	const name = rawName && rawName.trim() !== "" ? rawName.trim() : null;
 	if (name === "-") return { identity: "-", keychainFile };
 	if (name) {
 		for (const prefix of APPLE_CERTIFICATE_PREFIXES) {
@@ -169,7 +206,7 @@ async function resolveSigning(context) {
 				);
 			}
 		}
-		const found = searchIdentities(keychainFile, name);
+		const found = searchIdentities(keychainFile, name, options);
 		if (found) return { identity: found.hash, keychainFile };
 		console.warn(
 			`[hubble] No keychain identity matches "${name}"; ` +
@@ -182,7 +219,7 @@ async function resolveSigning(context) {
 	if (process.env.CSC_IDENTITY_AUTO_DISCOVERY !== "false") {
 		let found = null;
 		try {
-			found = searchIdentities(keychainFile, null);
+			found = searchIdentities(keychainFile, null, options);
 		} catch (error) {
 			console.warn(
 				"[hubble] Keychain identity discovery failed; " +
@@ -199,8 +236,8 @@ async function signAppex(context, appexDest) {
 	const resolved = await resolveSigning(context);
 	if (resolved === null) {
 		console.log(
-			"[hubble] Signing disabled by the mac identity config; " +
-				"leaving the Quick Look extension unsigned like the app.",
+			"[hubble] Signing is skipped for this build, as it is for " +
+				"the app; leaving the Quick Look extension unsigned.",
 		);
 		return;
 	}
@@ -216,14 +253,14 @@ async function signAppex(context, appexDest) {
 	if (keychainFile) args.push("--keychain", keychainFile);
 	if (identity !== "-") {
 		// Match the flags electron-builder's own pass applies to the app,
-		// read from the same mac options: a secure timestamp unless the
-		// config disables or overrides it, and the hardened runtime unless
-		// the config turns it off. Neither flag is available to an ad hoc
-		// signature.
+		// read from the same mac options. The app pass collapses the
+		// timestamp option with `|| undefined` before handing it to
+		// osx-sign, so a null or empty value still means the default secure
+		// timestamp; only a non-empty string overrides the server. The
+		// hardened runtime flag follows the config the same way. Neither
+		// flag is available to an ad hoc signature.
 		const options = context.packager.platformSpecificBuildOptions ?? {};
-		if (options.timestamp === null) {
-			// Timestamping explicitly disabled for the app; leave it off.
-		} else if (typeof options.timestamp === "string" && options.timestamp) {
+		if (typeof options.timestamp === "string" && options.timestamp !== "") {
 			args.push(`--timestamp=${options.timestamp}`);
 		} else {
 			args.push("--timestamp");
