@@ -133,7 +133,10 @@ which leaves its signature and entitlements untouched.
 The hook resolves the signing identity by mirroring electron-builder's
 own flow (app-builder-lib's `MacPackager.sign` and
 `macCodeSign.findIdentity`), so the extension gets the identity the app
-is about to get. The mac config `identity` is the qualifier: an explicit
+is about to get. Builds electron-builder itself does not sign stay
+unsigned here too: a non-macOS host, and pull request builds (unless
+`CSC_FOR_PULL_REQUEST` opts in), skip signing entirely, extension
+included. The mac config `identity` is the qualifier: an explicit
 `"identity": null` opts the whole build out of signing before any
 environment variable is consulted, and the hook then leaves the
 extension unsigned to match. Otherwise the effective name is the

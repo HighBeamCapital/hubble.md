@@ -37,8 +37,8 @@ const path = require("node:path");
 // - The effective name is the qualifier, or CSC_NAME when no qualifier is
 //   set. "-" is the ad hoc qualifier. A name is matched against the
 //   keychain identities (substring match, in electron-builder's certificate
-//   type order for a distribution build) and the match's SHA-1 hash is what
-//   gets passed to codesign, never the raw name.
+//   type order for the configured build type) and the match's SHA-1 hash
+//   is what gets passed to codesign, never the raw name.
 // - With no name, keychain discovery runs only when
 //   CSC_IDENTITY_AUTO_DISCOVERY is not "false".
 // - When CSC_LINK is in play, electron-builder imports the certificate
@@ -167,10 +167,25 @@ function isSignAllowed() {
 }
 
 async function resolveSigning(context) {
-	if (!isSignAllowed()) return null;
+	if (!isSignAllowed()) {
+		console.log(
+			"[hubble] Code signing is not allowed for this build " +
+				"(non-macOS host, or a pull request build without " +
+				"CSC_FOR_PULL_REQUEST); leaving the Quick Look extension " +
+				"unsigned like the app.",
+		);
+		return null;
+	}
 	const options = context.packager.platformSpecificBuildOptions ?? {};
 	const qualifier = options.identity;
-	if (qualifier === null) return null;
+	if (qualifier === null) {
+		console.log(
+			"[hubble] The mac identity config is null, opting this " +
+				"build out of signing; leaving the Quick Look extension " +
+				"unsigned like the app.",
+		);
+		return null;
+	}
 
 	// Awaiting the packager's memoized codeSigningInfo creates the
 	// CSC_LINK temporary keychain now instead of in electron-builder's
@@ -181,7 +196,8 @@ async function resolveSigning(context) {
 		const info = await context.packager.codeSigningInfo.value;
 		if (info?.keychainFile) keychainFile = info.keychainFile;
 	}
-	const cscLink = options.cscLink || process.env.CSC_LINK;
+	const cscLink =
+		options.cscLink || process.env.CSC_LINK || context.packager.config?.cscLink;
 	if (cscLink && !keychainFile) {
 		throw new Error(
 			"CSC_LINK is set but electron-builder's temporary keychain was " +
@@ -234,13 +250,7 @@ async function resolveSigning(context) {
 
 async function signAppex(context, appexDest) {
 	const resolved = await resolveSigning(context);
-	if (resolved === null) {
-		console.log(
-			"[hubble] Signing is skipped for this build, as it is for " +
-				"the app; leaving the Quick Look extension unsigned.",
-		);
-		return;
-	}
+	if (resolved === null) return;
 	const { identity, keychainFile } = resolved;
 
 	const entitlements = path.join(
@@ -257,8 +267,11 @@ async function signAppex(context, appexDest) {
 		// timestamp option with `|| undefined` before handing it to
 		// osx-sign, so a null or empty value still means the default secure
 		// timestamp; only a non-empty string overrides the server. The
-		// hardened runtime flag follows the config the same way. Neither
-		// flag is available to an ad hoc signature.
+		// hardened runtime flag follows the config the same way. Both
+		// flags are skipped for an ad hoc signature: a secure timestamp
+		// needs a real identity, and the runtime flag, though codesign
+		// would accept it ad hoc, is omitted on purpose so an ad hoc
+		// extension keeps the form verified by hand.
 		const options = context.packager.platformSpecificBuildOptions ?? {};
 		if (typeof options.timestamp === "string" && options.timestamp !== "") {
 			args.push(`--timestamp=${options.timestamp}`);
