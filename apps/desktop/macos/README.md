@@ -130,14 +130,24 @@ verified on a real `bundle:mac` run). Signed by the hook first, the
 extension is simply sealed into the app as a resource by the app pass,
 which leaves its signature and entitlements untouched.
 
-The hook resolves the signing identity the way electron-builder resolves
-the app's: `CSC_NAME` first, then the mac config `identity`, then
-keychain discovery (a Developer ID Application identity first, else the
-first valid codesigning identity), then ad hoc. With a real identity it
-also applies the secure timestamp and hardened runtime flags the app
-pass uses. An explicit `"identity": null` in the mac config opts the
-whole build out of signing, and the hook then leaves the extension
-unsigned to match.
+The hook resolves the signing identity by mirroring electron-builder's
+own flow (app-builder-lib's `MacPackager.sign` and
+`macCodeSign.findIdentity`), so the extension gets the identity the app
+is about to get. The mac config `identity` is the qualifier: an explicit
+`"identity": null` opts the whole build out of signing before any
+environment variable is consulted, and the hook then leaves the
+extension unsigned to match. Otherwise the effective name is the
+qualifier or `CSC_NAME`; a name is matched against the keychain in
+electron-builder's certificate type order and the match's SHA-1 hash is
+what codesign receives. With no name, discovery runs only when
+`CSC_IDENTITY_AUTO_DISCOVERY` is not `"false"`. A certificate supplied
+through `CSC_LINK` is imported by electron-builder into a temporary
+keychain during its signing step; the hook obtains that same keychain
+from the packager up front and searches and signs against it. If nothing
+resolves, the hook falls back to an ad hoc signature with a warning, as
+electron-builder does on the arm64 and universal targets. With a real
+identity it applies the timestamp and hardened runtime settings read
+from the same mac options the app pass uses.
 
 A notarized public release additionally needs a Developer ID Application
 identity in the keychain (the current development Mac has only an Apple

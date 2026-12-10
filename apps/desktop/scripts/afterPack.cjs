@@ -23,54 +23,188 @@ const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 
-// Resolve the identity the extension is signed with, in the same order
-// electron-builder resolves the app's: an explicit CSC_NAME wins, then the
-// "identity" key of the mac build config, then keychain discovery (a
-// Developer ID Application identity first, else the first valid codesigning
-// identity), then ad hoc. An explicit null identity in the mac config means
-// the build opted out of signing entirely; that returns null here too and
-// the caller leaves the extension unsigned, matching the app.
-function resolveSigningIdentity(context) {
-	if (process.env.CSC_NAME) return process.env.CSC_NAME;
+// The identity resolution below mirrors electron-builder's own mac signing
+// flow (app-builder-lib's MacPackager.sign and macCodeSign.findIdentity, as
+// pinned by this repo), so the extension ends up with the same identity the
+// app is about to get:
+//
+// - The mac config "identity" is the qualifier. An explicit null skips
+//   signing entirely, before any environment variable is consulted.
+// - The effective name is the qualifier, or CSC_NAME when no qualifier is
+//   set. "-" is the ad hoc qualifier. A name is matched against the
+//   keychain identities (substring match, in electron-builder's certificate
+//   type order for a distribution build) and the match's SHA-1 hash is what
+//   gets passed to codesign, never the raw name.
+// - With no name, keychain discovery runs only when
+//   CSC_IDENTITY_AUTO_DISCOVERY is not "false".
+// - When CSC_LINK is in play, electron-builder imports the certificate
+//   into a temporary keychain during its signing step, which runs after
+//   this hook. The hook pulls the same keychain file out of the packager's
+//   memoized codeSigningInfo (awaiting it creates the keychain early;
+//   electron-builder reuses the same value later) and searches and signs
+//   against it, so the certificate is visible here too.
+// - If nothing resolves, electron-builder falls back to an ad hoc
+//   signature on the arm64 and universal targets this repo builds, and so
+//   does the hook, with a warning. The one deliberate divergence: if
+//   CSC_LINK is set but no keychain file could be obtained, the hook
+//   throws instead of silently signing ad hoc while the app gets the real
+//   certificate.
 
-	const configured =
-		context.packager.platformSpecificBuildOptions?.identity ??
-		context.packager.config?.mac?.identity;
-	if (configured === null) return null;
-	if (typeof configured === "string" && configured !== "") return configured;
+const APPLE_CERTIFICATE_PREFIXES = [
+	"Developer ID Application:",
+	"Developer ID Installer:",
+	"3rd Party Mac Developer Application:",
+	"3rd Party Mac Developer Installer:",
+];
 
-	try {
-		const output = execFileSync(
-			"security",
-			["find-identity", "-v", "-p", "codesigning"],
-			{ encoding: "utf8" },
+// List the keychain identities the way app-builder-lib's
+// getValidIdentities does: the plain list filtered to the Apple
+// distribution prefixes, merged with the codesigning-policy list, minus
+// the lines that are not identities. Each entry keeps a "line" of
+// `HASH "NAME"`, the string electron-builder's matcher runs against.
+function listIdentities(keychainFile) {
+	const run = (args) => {
+		const full = keychainFile ? [...args, keychainFile] : args;
+		return execFileSync("/usr/bin/security", full, { encoding: "utf8" });
+	};
+	const plain = run(["find-identity", "-v"])
+		.trim()
+		.split("\n")
+		.filter((line) =>
+			APPLE_CERTIFICATE_PREFIXES.some((prefix) => line.includes(prefix)),
 		);
-		const identities = [];
-		for (const line of output.split("\n")) {
-			const match = line.match(/^\s*\d+\)\s+([0-9A-F]{40})\s+"(.+)"\s*$/);
-			if (match) identities.push({ hash: match[1], name: match[2] });
+	const codesigning = run(["find-identity", "-v", "-p", "codesigning"])
+		.trim()
+		.split("\n");
+	const seen = new Set();
+	const identities = [];
+	for (const raw of [...plain, ...codesigning]) {
+		if (
+			raw.includes("(Missing required extension)") ||
+			raw.includes("valid identities found") ||
+			raw.includes("iPhone ") ||
+			raw.includes("com.apple.idms.appleid.prd.")
+		) {
+			continue;
 		}
-		const developerId = identities.find((identity) =>
-			identity.name.startsWith("Developer ID Application"),
-		);
-		const chosen = developerId ?? identities[0];
-		if (chosen) return chosen.hash;
-	} catch {
-		// Keychain discovery is best effort; ad hoc below still produces a
-		// valid bundle signature.
+		const match = raw.match(/([0-9A-F]{40})\s+"(.+)"/);
+		if (!match || seen.has(match[1])) continue;
+		seen.add(match[1]);
+		identities.push({
+			hash: match[1],
+			name: match[2],
+			line: `${match[1]} "${match[2]}"`,
+		});
 	}
-	return "-";
+	return identities;
 }
 
-function signAppex(context, appexDest) {
-	const identity = resolveSigningIdentity(context);
-	if (identity === null) {
+// Mirror of app-builder-lib's _findIdentity for one certificate type,
+// including its Developer ID fallback: when no line carries the type
+// prefix, the first candidate that is not an Apple distribution identity
+// and not a Mac Developer identity wins. (That fallback is how an
+// "Apple Development" certificate gets picked for a distribution build.)
+function findByType(identities, type, name) {
+	const candidates = identities.filter(
+		(identity) => name == null || identity.line.includes(name),
+	);
+	const typed = candidates.find((identity) =>
+		identity.line.includes(`${type}:`),
+	);
+	if (typed) return typed;
+	if (type === "Developer ID Application") {
+		const fallback = candidates.find(
+			(identity) =>
+				!APPLE_CERTIFICATE_PREFIXES.some((prefix) =>
+					identity.line.includes(prefix),
+				) && !identity.line.includes("Mac Developer:"),
+		);
+		if (fallback) return fallback;
+	}
+	return null;
+}
+
+function searchIdentities(keychainFile, name) {
+	const identities = listIdentities(keychainFile);
+	// Certificate type order for a distribution build, plus the extra
+	// "Mac Developer" attempt electron-builder makes afterwards.
+	return (
+		findByType(identities, "Developer ID Application", name) ??
+		findByType(identities, "Mac Developer", name)
+	);
+}
+
+async function resolveSigning(context) {
+	const options = context.packager.platformSpecificBuildOptions ?? {};
+	const qualifier = options.identity;
+	if (qualifier === null) return null;
+
+	// Awaiting the packager's memoized codeSigningInfo creates the
+	// CSC_LINK temporary keychain now instead of in electron-builder's
+	// signing step; the memoized value is reused there, so nothing is
+	// created twice.
+	let keychainFile = process.env.CSC_KEYCHAIN || null;
+	if (context.packager.codeSigningInfo) {
+		const info = await context.packager.codeSigningInfo.value;
+		if (info?.keychainFile) keychainFile = info.keychainFile;
+	}
+	const cscLink = options.cscLink || process.env.CSC_LINK;
+	if (cscLink && !keychainFile) {
+		throw new Error(
+			"CSC_LINK is set but electron-builder's temporary keychain was " +
+				"not available to the afterPack hook, so the Quick Look " +
+				"extension cannot be signed with the same identity as the " +
+				"app. Set CSC_NAME or the mac identity config instead.",
+		);
+	}
+
+	const name = qualifier || process.env.CSC_NAME || null;
+	if (name === "-") return { identity: "-", keychainFile };
+	if (name) {
+		for (const prefix of APPLE_CERTIFICATE_PREFIXES) {
+			if (name.startsWith(prefix)) {
+				throw new Error(
+					`Remove the prefix "${prefix}" from the signing identity ` +
+						"name; the matching certificate is chosen automatically.",
+				);
+			}
+		}
+		const found = searchIdentities(keychainFile, name);
+		if (found) return { identity: found.hash, keychainFile };
+		console.warn(
+			`[hubble] No keychain identity matches "${name}"; ` +
+				"signing the Quick Look extension ad hoc, as " +
+				"electron-builder does for the app in this case.",
+		);
+		return { identity: "-", keychainFile };
+	}
+
+	if (process.env.CSC_IDENTITY_AUTO_DISCOVERY !== "false") {
+		let found = null;
+		try {
+			found = searchIdentities(keychainFile, null);
+		} catch (error) {
+			console.warn(
+				"[hubble] Keychain identity discovery failed; " +
+					"signing the Quick Look extension ad hoc.",
+				error,
+			);
+		}
+		if (found) return { identity: found.hash, keychainFile };
+	}
+	return { identity: "-", keychainFile };
+}
+
+async function signAppex(context, appexDest) {
+	const resolved = await resolveSigning(context);
+	if (resolved === null) {
 		console.log(
 			"[hubble] Signing disabled by the mac identity config; " +
 				"leaving the Quick Look extension unsigned like the app.",
 		);
 		return;
 	}
+	const { identity, keychainFile } = resolved;
 
 	const entitlements = path.join(
 		context.packager.projectDir,
@@ -79,11 +213,24 @@ function signAppex(context, appexDest) {
 		"HubbleQuickLook.entitlements",
 	);
 	const args = ["--force", "--sign", identity];
+	if (keychainFile) args.push("--keychain", keychainFile);
 	if (identity !== "-") {
-		// Match the flags electron-builder's own pass applies to the app
-		// (secure timestamp, hardened runtime). Neither is available to an
-		// ad hoc signature.
-		args.push("--timestamp", "--options", "runtime");
+		// Match the flags electron-builder's own pass applies to the app,
+		// read from the same mac options: a secure timestamp unless the
+		// config disables or overrides it, and the hardened runtime unless
+		// the config turns it off. Neither flag is available to an ad hoc
+		// signature.
+		const options = context.packager.platformSpecificBuildOptions ?? {};
+		if (options.timestamp === null) {
+			// Timestamping explicitly disabled for the app; leave it off.
+		} else if (typeof options.timestamp === "string" && options.timestamp) {
+			args.push(`--timestamp=${options.timestamp}`);
+		} else {
+			args.push("--timestamp");
+		}
+		if (options.hardenedRuntime !== false) {
+			args.push("--options", "runtime");
+		}
 	}
 	args.push("--entitlements", entitlements, appexDest);
 	execFileSync("codesign", args, { stdio: "inherit" });
@@ -127,5 +274,5 @@ exports.default = async function afterPack(context) {
 	fs.cpSync(appexSource, appexDest, { recursive: true });
 	console.log(`[hubble] Embedded Quick Look extension at ${appexDest}`);
 
-	signAppex(context, appexDest);
+	await signAppex(context, appexDest);
 };
