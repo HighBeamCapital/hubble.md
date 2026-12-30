@@ -74,7 +74,16 @@ fn is_markdown(path: &Path) -> bool {
 fn segments(relative: &str) -> Result<Vec<&str>, Refusal> {
     // Backslash is an ordinary file name byte on iOS, but desktop treats it as
     // a separator, so a path using one means different things on each.
-    if relative.is_empty() || relative.contains(['\0', '\\', ':']) {
+    if relative.contains(['\\', ':']) {
+        return Err(Refusal::Outside);
+    }
+    disk_segments(relative)
+}
+
+/// The containment rules alone, for directory names read from disk. A colon
+/// (a slash typed in Finder) or a backslash is an ordinary name byte there.
+fn disk_segments(relative: &str) -> Result<Vec<&str>, Refusal> {
+    if relative.contains('\0') {
         return Err(Refusal::Outside);
     }
     let parts: Vec<&str> = relative.split('/').collect();
@@ -295,7 +304,7 @@ pub fn list(
 ) -> Result<Listing, Refusal> {
     let mut dir = root.to_path_buf();
     if !relative.is_empty() {
-        for part in segments(relative)? {
+        for part in disk_segments(relative)? {
             dir.push(part);
             if !fs::symlink_metadata(&dir)?.is_dir() {
                 return Err(Refusal::Outside);
@@ -309,8 +318,11 @@ pub fn list(
         let path = dir.join(name);
         if let Ok(real) = fs::canonicalize(&path) {
             if real.starts_with(root) && real.is_file() {
-                let bytes = read(&real).ok_or(Refusal::Io)?;
-                ignore_files.push(String::from_utf8_lossy(&bytes).into_owned());
+                // An unreadable one (not downloaded while offline) is skipped
+                // rather than failing the listing.
+                if let Some(bytes) = read(&real) {
+                    ignore_files.push(String::from_utf8_lossy(&bytes).into_owned());
+                }
             }
         }
     }
@@ -520,6 +532,44 @@ mod tests {
         assert!(link.same_file && !link.same_entry);
         let other = inspect(&root, "b.md", Some(&open)).unwrap();
         assert!(!other.exists && !other.same_file && !other.same_entry);
+    }
+
+    #[test]
+    fn lists_directories_whose_names_artifacts_may_not_spell() {
+        let temp = Temp::new();
+        let root = temp.root();
+        for dir in ["Q1:Q2", "a\\b"] {
+            fs::create_dir_all(root.join(dir).join("in:ner")).unwrap();
+            fs::write(root.join(dir).join("in:ner/n.md"), "n").unwrap();
+            let listing = list(&root, &format!("{dir}/in:ner"), &bytes).unwrap();
+            assert_eq!(listing.entries[0].name, "n.md");
+            let path = format!("{dir}/in:ner/n.md");
+            assert_eq!(read(&root, &path, &bytes), Err(Refusal::Outside));
+            assert_eq!(create(&root, &path, "x"), Err(Refusal::Outside));
+            assert_eq!(update(&root, &path, "x"), Err(Refusal::Outside));
+            assert_eq!(remove(&root, &path), Err(Refusal::Outside));
+        }
+        for path in ["/sub", "sub/", "sub/..", ".", "sub\0"] {
+            assert!(matches!(list(&root, path, &bytes), Err(Refusal::Outside)), "{path:?}");
+        }
+    }
+
+    #[test]
+    fn an_unreadable_ignore_file_is_skipped() {
+        let temp = Temp::new();
+        let root = temp.root();
+        fs::write(root.join(".gitignore"), "drafts").unwrap();
+        fs::write(root.join(".ignore"), "tmp").unwrap();
+        let listing = list(&root, "", &|path| {
+            if path.ends_with(".gitignore") {
+                None
+            } else {
+                bytes(path)
+            }
+        })
+        .unwrap();
+        assert_eq!(listing.ignore_files, ["tmp"]);
+        assert!(listing.entries.iter().any(|e| e.name == "a.md"));
     }
 
     #[test]

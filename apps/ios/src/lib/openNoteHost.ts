@@ -23,6 +23,13 @@ export function createOpenNoteHost({
 		activePath: () => activePathRef.current,
 		content: () => markdownRef.current,
 		isDirty: () => markdownRef.current !== baselineRef.current,
+		baseline: () => baselineRef.current,
+		showDisk(path: string, previous: string, disk: string) {
+			if (activePathRef.current !== path) return;
+			markdownRef.current = disk;
+			baselineRef.current = disk;
+			showText(previous, disk);
+		},
 		showSaved(path: string, previous: string, next: string) {
 			if (activePathRef.current !== path) return;
 			const typedSince = markdownRef.current !== previous;

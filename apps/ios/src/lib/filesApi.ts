@@ -20,6 +20,8 @@ export const REMOVE_CONFIRM_MS = 9000;
 const MAX_GLOB_LENGTH = 256;
 
 const NO_WORKSPACE = "Open a workspace to query files.";
+const CHANGED_ON_DISK =
+	"Cannot update: the open file changed on disk and has unsaved edits.";
 const CANCELLED = "File deletion was cancelled.";
 const OUTSIDE = "File path must stay inside the workspace.";
 const NOT_MARKDOWN = "File path must point to a Markdown file.";
@@ -65,6 +67,10 @@ export type FilesHost = {
 	/** The open file's text, including unsaved edits. */
 	content(): string;
 	isDirty(): boolean;
+	/** The text last known to be on disk for the open file. */
+	baseline(): string;
+	/** Replaces the open note's text `previous` with newer text from disk. */
+	showDisk(path: string, previous: string, disk: string): void;
 	/** Shows `next` for the open note after it was written over `previous`. */
 	showSaved(path: string, previous: string, next: string): void;
 	/** Stops saves to the open note before it is deleted. */
@@ -325,15 +331,29 @@ export function createFilesApi(host: FilesHost, backend: FilesBackend) {
 				const found = await backend.inspect(current, path, openPath);
 				if (!found.exists) throw "not_found";
 				if (openPath && found.sameFile) {
-					// Desktop's guard: a body patch needs a clean note, and a
-					// properties patch applies on top of the unsaved text.
-					if (Object.keys(patch).includes("body") && host.isDirty()) {
+					// iOS doesn't watch the open file, so a synced change shows up
+					// only by reading it.
+					const disk = await backend.read(current, path);
+					// Navigation isn't queued: another note's text may be open now.
+					workspaceFor(frame);
+					// Taken after the awaits, so typing during them counts.
+					const content = host.content();
+					const dirty = host.isDirty();
+					// A body patch needs a clean note, as on desktop.
+					if (Object.keys(patch).includes("body") && dirty) {
 						throw new FilesError(
 							"Cannot update body while the open file has unsaved edits.",
 						);
 					}
-					const previous = host.content();
+					// Disk matching the editor is a save whose baseline is still pending.
+					if (dirty && disk !== host.baseline() && disk !== content) {
+						throw new FilesError(CHANGED_ON_DISK);
+					}
+					// A properties patch applies on top of unsaved text.
+					const previous = dirty ? content : disk;
 					const next = patchMarkdown(previous, patch);
+					// Before the write, so typing during it starts from the disk text.
+					if (previous !== content) host.showDisk(openPath, content, disk);
 					await backend.update(current, path, next);
 					host.showSaved(openPath, previous, next);
 					return parseMarkdownFile(path, next);

@@ -68,6 +68,33 @@ describe("listFiles", () => {
 		expect(ticks).toBeGreaterThan(3);
 	});
 
+	it("lists under directory names artifacts may not spell", async () => {
+		const names: Record<string, DirectoryListing> = {
+			"": {
+				entries: [dir("Q1:Q2"), dir("a\\b")],
+				ignore_files: ["*.log\n"],
+			},
+			"Q1:Q2": {
+				entries: [file("n.md"), dir("c:d")],
+				ignore_files: ["x.md\n"],
+			},
+			"Q1:Q2/c:d": {
+				entries: [file("x.md"), file("y.log"), file("z.md")],
+				ignore_files: [],
+			},
+			"a\\b": { entries: [file("n.md")], ignore_files: [] },
+		};
+		const files = await listFiles(
+			async (path) => names[path] as DirectoryListing,
+			"**/*.md",
+		);
+		expect(files.map((f) => f.path).sort()).toEqual([
+			"Q1:Q2/c:d/z.md",
+			"Q1:Q2/n.md",
+			"a\\b/n.md",
+		]);
+	});
+
 	it("filters by glob", async () => {
 		const files = await listFiles(list, "sub/*.md");
 		expect(files.map((f) => f.path)).toEqual(["sub/a.md"]);

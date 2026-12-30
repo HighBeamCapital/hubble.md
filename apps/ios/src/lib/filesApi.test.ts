@@ -139,6 +139,26 @@ describe("filesRequestFromFrame", () => {
 });
 
 describe("files API", () => {
+	it("lists a folder name the other methods refuse", async () => {
+		const t = setup();
+		t.backend.list.mockImplementation(async (...args: unknown[]) => ({
+			entries: [
+				{
+					name: args[1] ? "n.md" : "Q1:Q2",
+					is_dir: !args[1],
+					modified_at: 1,
+					size: 1,
+				},
+			],
+			ignore_files: [],
+		}));
+		expect(await t.call("files.list")).toMatchObject({
+			ok: true,
+			value: [{ path: "Q1:Q2/n.md" }],
+		});
+		expect((await t.call("files.read", { path: "Q1:Q2/n.md" })).ok).toBe(false);
+	});
+
 	it("lists, reads, creates, updates and opens", async () => {
 		const t = setup();
 		expect(await t.call("files.list", { glob: "a*" })).toEqual({
@@ -357,6 +377,78 @@ describe("files.update on the open note", () => {
 		});
 		expect(t.disk.get("open.md")).toBe("---\ndone: true\n---\ntyped");
 		expect(t.markdownRef.current).toBe("---\ndone: true\n---\ntyped");
+	});
+
+	const synced = "---\nrev: 2\n---\nsynced";
+	const tick = { properties: { done: true } };
+
+	it("patches newer disk text when the editor is clean", async () => {
+		const t = inNote();
+		t.disk.set("open.md", synced);
+		const merged = "---\nrev: 2\ndone: true\n---\nsynced";
+		expect(
+			await t.call("files.update", { path: "open.md", patch: tick }),
+		).toMatchObject({ ok: true, value: { body: "synced" } });
+		expect(t.disk.get("open.md")).toBe(merged);
+		expect(t.markdownRef.current).toBe(merged);
+		expect(t.baselineRef.current).toBe(merged);
+		expect(t.showText.mock.calls).toEqual([
+			["old", synced],
+			[synced, merged],
+		]);
+	});
+
+	it.each([
+		["properties", tick],
+		["body", { body: "new" }],
+	])("refuses a %s patch when disk changed under unsaved edits", async (_, patch) => {
+		const t = inNote();
+		t.disk.set("open.md", synced);
+		t.markdownRef.current = "typed";
+		expect((await t.call("files.update", { path: "open.md", patch })).ok).toBe(
+			false,
+		);
+		expect(t.writes()).toBe(0);
+		expect(t.disk.get("open.md")).toBe(synced);
+		expect(t.markdownRef.current).toBe("typed");
+		expect(t.showText).not.toHaveBeenCalled();
+	});
+
+	it("accepts disk that already holds the unsaved text", async () => {
+		const t = inNote();
+		t.disk.set("open.md", "typed");
+		t.markdownRef.current = "typed";
+		expect(
+			(await t.call("files.update", { path: "open.md", patch: tick })).ok,
+		).toBe(true);
+		expect(t.disk.get("open.md")).toBe("---\ndone: true\n---\ntyped");
+	});
+
+	it("keeps typing made during a merged write", async () => {
+		const t = inNote();
+		t.disk.set("open.md", synced);
+		t.backend.update.mockImplementationOnce(async (_, path, content) => {
+			// The editor shows the disk text by now, so typing starts from it.
+			expect(t.markdownRef.current).toBe(synced);
+			t.markdownRef.current = `${synced} typed`;
+			t.disk.set(path, content);
+		});
+		await t.call("files.update", { path: "open.md", patch: tick });
+		expect(t.markdownRef.current).toBe(`${synced} typed`);
+		expect(t.markdownRef.current).not.toBe(t.baselineRef.current);
+	});
+
+	it("writes nothing if another note is opened during the disk read", async () => {
+		const t = inNote();
+		t.backend.read.mockImplementationOnce(async () => {
+			t.activePathRef.current = "/notes/other.md";
+			t.markdownRef.current = "other note";
+			return "old";
+		});
+		expect(
+			(await t.call("files.update", { path: "open.md", patch: tick })).ok,
+		).toBe(false);
+		expect(t.writes()).toBe(0);
 	});
 
 	it("leaves the editor alone for another note", async () => {

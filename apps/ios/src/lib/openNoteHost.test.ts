@@ -42,6 +42,16 @@ describe("createOpenNoteHost", () => {
 		expect(t.baselineRef.current).toBe("old");
 	});
 
+	it("loads newer disk text into the open note as saved", () => {
+		const t = setup();
+		t.host.showDisk("/n/a.md", "old", "synced");
+		expect(t.markdownRef.current).toBe("synced");
+		expect(t.host.baseline()).toBe("synced");
+		expect(t.showText).toHaveBeenCalledWith("old", "synced");
+		t.host.showDisk("/n/b.md", "synced", "other");
+		expect(t.markdownRef.current).toBe("synced");
+	});
+
 	it("stops saves while deleting, then closes", async () => {
 		const t = setup();
 		t.markdownRef.current = "unsaved";
