@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { createGlobMatcher } from "./glob";
 
 // `matchesGlob` from apps/desktop/electron/main.ts, which can't be imported
-// outside Electron.
-function desktopMatches(relativePath: string, glob: string): boolean {
-	if (glob === "" || glob === "**" || glob === "**/*") return true;
+// outside Electron. Split so the exhaustive test compiles each glob only once.
+function createDesktopMatcher(glob: string): (relativePath: string) => boolean {
+	if (glob === "" || glob === "**" || glob === "**/*") return () => true;
 	let source = "";
 	for (let index = 0; index < glob.length; index += 1) {
 		const char = glob[index];
@@ -22,7 +22,8 @@ function desktopMatches(relativePath: string, glob: string): boolean {
 			source += (char as string).replace(/[|\\{}()[\]^$+?.]/g, "\\$&");
 		}
 	}
-	return new RegExp(`^${source}$`).test(relativePath);
+	const pattern = new RegExp(`^${source}$`);
+	return (relativePath) => pattern.test(relativePath);
 }
 
 describe("createGlobMatcher", () => {
@@ -39,8 +40,9 @@ describe("createGlobMatcher", () => {
 		const differences: string[] = [];
 		for (const glob of globs) {
 			const matches = createGlobMatcher(glob);
+			const desktop = createDesktopMatcher(glob);
 			for (const path of paths) {
-				if (matches(path) !== desktopMatches(path, glob)) {
+				if (matches(path) !== desktop(path)) {
 					differences.push(`${glob} ${path}`);
 				}
 			}
