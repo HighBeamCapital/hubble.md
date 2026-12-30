@@ -1,11 +1,15 @@
 import { classifyHref, EditorView, MarkdownSourceEditor } from "@hubble.md/ui";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createEmbedExtension } from "./editor/EmbedExtension";
+import { HtmlFrame } from "./editor/HtmlFrame";
+import { createImageExtension } from "./editor/ImageExtension";
 import { FolderBrowser } from "./FolderBrowser";
 import {
 	basename,
 	dirname,
+	hasHtmlExtension,
 	hasMarkdownExtension,
 	normalizePath,
 	withMarkdownExtension,
@@ -45,6 +49,7 @@ export function App() {
 	const [dir, setDir] = useState<string | null>(null);
 	const [filePath, setFilePath] = useState<string | null>(null);
 	const [openingPath, setOpeningPath] = useState<string | null>(null);
+	// The open file's text, which is HTML for an HTML file.
 	const [initialMarkdown, setInitialMarkdown] = useState("");
 	const [mode, setMode] = useState<EditorMode>("rich");
 	const [message, setMessage] = useState<Message | null>(null);
@@ -69,7 +74,8 @@ export function App() {
 
 	const writeFile = useCallback(
 		async (path: string, markdown: string) => {
-			if (path !== activePathRef.current) return;
+			// HTML files are view only.
+			if (path !== activePathRef.current || hasHtmlExtension(path)) return;
 			try {
 				await tauriApi.writeFileText(path, markdown);
 				baselineRef.current = markdown;
@@ -238,6 +244,25 @@ export function App() {
 		setMode((current) => (current === "rich" ? "source" : "rich"));
 	}, []);
 
+	// The editor stays blank and blocks its own saves; Source still has the text.
+	const handleContentError = useCallback(() => {
+		setInitialMarkdown(markdownRef.current);
+		setMode("source");
+		showMessage("Couldn't show this note in Rich mode", "error");
+	}, [showMessage]);
+
+	// The editor reads extensions only when it mounts, which is once per file.
+	const editorExtensions = useMemo(
+		() =>
+			filePath
+				? [
+						createImageExtension({ filePath, folderPath: folder }),
+						createEmbedExtension({ filePath, folderPath: folder }),
+					]
+				: [],
+		[filePath, folder],
+	);
+
 	const openLinkedNote = useCallback(
 		async (path: string, label: string) => {
 			if (!isInFolder(path, folderRef.current)) {
@@ -266,12 +291,14 @@ export function App() {
 			}
 			const current = activePathRef.current;
 			if (!current) return;
+			// An HTML link may carry a query, which isn't part of the file name.
+			const htmlFile = /^[^?#]*\.html?(?=[?#]|$)/i.exec(href)?.[0];
 			const path = resolveRelativeLink({
-				href,
+				href: htmlFile ?? href,
 				currentFilePath: current,
 				folderPath: folderRef.current,
 			});
-			if (!hasMarkdownExtension(path)) {
+			if (!hasMarkdownExtension(path) && !hasHtmlExtension(path)) {
 				showMessage("Only links to notes open on iOS", "error");
 				return;
 			}
@@ -317,16 +344,32 @@ export function App() {
 						<span className="flex-1 truncate text-center text-sm text-muted-foreground">
 							{basename(filePath)}
 						</span>
-						<button type="button" onClick={toggleMode} className={btn}>
-							{mode === "rich" ? "Source" : "Rich"}
-						</button>
+						{hasHtmlExtension(filePath) ? (
+							// Keeps the file name centered against the Back button.
+							<span className={`${btn} invisible`} aria-hidden>
+								Source
+							</span>
+						) : (
+							<button type="button" onClick={toggleMode} className={btn}>
+								{mode === "rich" ? "Source" : "Rich"}
+							</button>
+						)}
 					</div>
 					<div className="min-h-0 flex-1">
-						{mode === "rich" ? (
+						{hasHtmlExtension(filePath) ? (
+							<HtmlFrame
+								key={filePath}
+								className="block size-full border-0 bg-white"
+								html={initialMarkdown}
+								title={basename(filePath)}
+							/>
+						) : mode === "rich" ? (
 							<EditorView
 								key={filePath}
 								path={filePath}
 								initialMarkdown={initialMarkdown}
+								extensions={editorExtensions}
+								onContentError={handleContentError}
 								onLocalChange={handleLocalChange}
 								onSave={writeFile}
 								onOpenExternalLink={(href) =>

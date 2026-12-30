@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { rewriteOwnAssetLinks } from "./lib/assetLinks";
-import { displayName, visibleEntries } from "./lib/folder";
+import { displayName, renamedEntryName, visibleEntries } from "./lib/folder";
 import {
 	basename,
 	dirname,
+	hasHtmlExtension,
 	hasMarkdownExtension,
 	joinPath,
 	markdownAssetFolderPath,
@@ -74,11 +75,7 @@ export function FolderBrowser({
 	};
 
 	const renameEntry = async (entry: DirectoryEntry, name: string) => {
-		const nextName = entry.is_dir
-			? name
-			: hasMarkdownExtension(name)
-				? name
-				: `${name}${entry.name.slice(displayName(entry).length)}`;
+		const nextName = renamedEntryName(entry, name);
 		const path = joinPath(dirname(entry.path) ?? dir, nextName);
 		if (pathEquals(path, entry.path)) {
 			setSheet(null);
@@ -191,7 +188,7 @@ export function FolderBrowser({
 									}
 								>
 									<span className="w-5 shrink-0 text-center text-muted-foreground" aria-hidden>
-										{entry.is_dir ? "▸" : "≡"}
+										{entry.is_dir ? "▸" : hasHtmlExtension(entry.name) ? "◇" : "≡"}
 									</span>
 									<span className="flex-1 truncate">{displayName(entry)}</span>
 									{openingPath === entry.path && (

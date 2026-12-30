@@ -27,6 +27,7 @@ import StarterKit from "@tiptap/starter-kit";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CODE_BLOCK_COPY_EVENT, HubbleCodeBlock } from "./CodeBlockExtension";
 import { copySelectionAsMarkdown } from "./copyAsMarkdown";
+import { docLoadError } from "./docLoadError";
 import { LinkClickExtension } from "./LinkClickExtension";
 import { LinkCreationGhostExtension } from "./LinkCreationGhostExtension";
 import { LinkPopover, type WikiTarget } from "./LinkPopover";
@@ -70,6 +71,12 @@ export type EditorViewProps = {
 	onOpenExternalLink: (href: string) => void | Promise<void>;
 	onOpenWikiLink: (target: string) => void | Promise<void>;
 	onMessage?: (message: string, type: "success" | "error") => void;
+	/**
+	 * The Markdown could not be turned into a document for this schema, so the
+	 * editor is blank. Saves are blocked either way; this lets the host say so
+	 * or offer another way to view the file.
+	 */
+	onContentError?: (error: Error) => void;
 };
 
 export function EditorView({
@@ -88,6 +95,7 @@ export function EditorView({
 	onOpenExternalLink,
 	onOpenWikiLink,
 	onMessage,
+	onContentError,
 }: EditorViewProps) {
 	const initialFrontMatter = useMemo(
 		() => parseMarkdownFrontMatter(initialMarkdown),
@@ -117,7 +125,25 @@ export function EditorView({
 	);
 	const pathRef = useRef(path);
 	const editorRef = useRef<Editor | null>(null);
+	// Set while the editor holds a blank stand-in for a document that failed to
+	// load. Nothing from that stand-in may reach the file.
+	const loadErrorRef = useRef<Error | null>(null);
+	const [loadFailed, setLoadFailed] = useState(false);
+	const onContentErrorRef = useRef(onContentError);
+	onContentErrorRef.current = onContentError;
 	pathRef.current = path;
+
+	const blockSaves = useCallback((target: Editor, error: Error) => {
+		loadErrorRef.current = error;
+		if (saveTimerRef.current !== null) {
+			window.clearTimeout(saveTimerRef.current);
+			saveTimerRef.current = null;
+		}
+		console.error("Couldn't load the document:", error);
+		target.setEditable(false, false);
+		setLoadFailed(true);
+		onContentErrorRef.current?.(error);
+	}, []);
 
 	const setEditorViewport = useCallback(
 		(node: HTMLDivElement | null) => {
@@ -136,6 +162,7 @@ export function EditorView({
 	);
 
 	const scheduleSave = useCallback(() => {
+		if (loadErrorRef.current) return;
 		const savePath = pathRef.current;
 		if (saveTimerRef.current !== null) {
 			window.clearTimeout(saveTimerRef.current);
@@ -168,7 +195,13 @@ export function EditorView({
 			TableCellSelectionExtension,
 		],
 		content: initialDoc,
+		// Runs before Tiptap builds the document, and during React render, so
+		// only record the failure here. An effect reports it.
+		onBeforeCreate: ({ editor: current }) => {
+			loadErrorRef.current = docLoadError(current.schema, initialDoc);
+		},
 		onUpdate: ({ editor: current }) => {
+			if (loadErrorRef.current) return;
 			const doc = current.getJSON() as JSONContent;
 			if (hasUploadImage(doc)) return;
 			const body = tiptapDocToMarkdown(doc);
@@ -204,6 +237,12 @@ export function EditorView({
 	editorRef.current = editor;
 
 	useEffect(() => {
+		if (editor && loadErrorRef.current) {
+			blockSaves(editor, loadErrorRef.current);
+		}
+	}, [editor, blockSaves]);
+
+	useEffect(() => {
 		if (!editor || !editorViewportEl) return;
 		const focusEditorEnd = (event: MouseEvent) => {
 			if (event.target !== editorViewportEl) return;
@@ -229,11 +268,20 @@ export function EditorView({
 		setFrontMatterState(frontMatterStateFromMarkdown(initialMarkdown));
 		const currentBody = tiptapDocToMarkdown(editor.getJSON() as JSONContent);
 		if (currentBody !== parsed.body) {
-			editor.commands.setContent(markdownToTiptapDoc(parsed.body), {
-				emitUpdate: false,
-			});
+			const nextDoc = markdownToTiptapDoc(parsed.body);
+			const error = docLoadError(editor.schema, nextDoc);
+			if (error) {
+				blockSaves(editor, error);
+				return;
+			}
+			editor.commands.setContent(nextDoc, { emitUpdate: false });
 		}
-	}, [editor, initialMarkdown]);
+		if (loadErrorRef.current) {
+			loadErrorRef.current = null;
+			editor.setEditable(true, false);
+			setLoadFailed(false);
+		}
+	}, [editor, initialMarkdown, blockSaves]);
 
 	useEffect(() => {
 		return () => {
@@ -283,6 +331,7 @@ export function EditorView({
 					path={path}
 					state={frontMatterState}
 					onChange={(nextState, frontMatter) => {
+						if (loadFailed) return;
 						setFrontMatterState(nextState);
 						partsRef.current = { ...partsRef.current, frontMatter };
 						const markdown = combineMarkdownFrontMatter(
