@@ -11,7 +11,10 @@ import {
 function splitSuffix(destination: string): { path: string; suffix: string } {
 	const index = destination.search(/[?#]/);
 	if (index < 0) return { path: destination, suffix: "" };
-	return { path: destination.slice(0, index), suffix: destination.slice(index) };
+	return {
+		path: destination.slice(0, index),
+		suffix: destination.slice(index),
+	};
 }
 
 function isLocalRelative(path: string): boolean {
@@ -62,7 +65,12 @@ export function rewriteOwnAssetLinks({
 	const fromAssets = markdownAssetFolderPath(fromNote);
 	const toAssets = markdownAssetFolderPath(toNote);
 	const sourceDir = dirname(fromNote);
-	if (!fromAssets || !toAssets || !sourceDir || pathEquals(fromAssets, toAssets))
+	if (
+		!fromAssets ||
+		!toAssets ||
+		!sourceDir ||
+		pathEquals(fromAssets, toAssets)
+	)
 		return content;
 	const from = normalizePath(fromAssets);
 	const to = normalizePath(toAssets);

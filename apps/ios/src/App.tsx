@@ -149,7 +149,10 @@ export function App() {
 	const openNote = useCallback(
 		(path: string) => {
 			loadFile(path).catch((e) =>
-				showMessage(`Couldn't open ${basename(path)}: ${errorText(e)}`, "error"),
+				showMessage(
+					`Couldn't open ${basename(path)}: ${errorText(e)}`,
+					"error",
+				),
 			);
 		},
 		[loadFile, showMessage],
@@ -333,7 +336,9 @@ export function App() {
 					return;
 				}
 			}
-			const name = basename(withMarkdownExtension(target.split("#", 1)[0] ?? target));
+			const name = basename(
+				withMarkdownExtension(target.split("#", 1)[0] ?? target),
+			);
 			const found = await tauriApi.findMarkdownFile(root, name);
 			if (found) openNote(found);
 			else showMessage(`Note not found: ${target}`, "error");
@@ -381,10 +386,14 @@ export function App() {
 								onLocalChange={handleLocalChange}
 								onSave={writeFile}
 								onOpenExternalLink={(href) =>
-									openLink(href).catch((e) => showMessage(errorText(e), "error"))
+									openLink(href).catch((e) =>
+										showMessage(errorText(e), "error"),
+									)
 								}
 								onOpenWikiLink={(target) =>
-									openWikiLink(target).catch((e) => showMessage(errorText(e), "error"))
+									openWikiLink(target).catch((e) =>
+										showMessage(errorText(e), "error"),
+									)
 								}
 								onMessage={showMessage}
 							/>
@@ -417,8 +426,7 @@ export function App() {
 				<div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center [padding-block:env(safe-area-inset-top)_env(safe-area-inset-bottom)]">
 					<p className="text-lg font-semibold">Hubble</p>
 					<p className="pb-2 text-sm text-muted-foreground">
-						Open a folder of notes to browse them and follow links between
-						them.
+						Open a folder of notes to browse them and follow links between them.
 					</p>
 					<button type="button" onClick={pickFolder} className={btn}>
 						Open a folder
@@ -433,8 +441,8 @@ export function App() {
 				</div>
 			)}
 			{message && (
-				<div
-					role="status"
+				// <output> is implicitly role="status", so the toast stays a live region.
+				<output
 					className={`pointer-events-none absolute inset-x-4 z-20 [inset-block-end:calc(env(safe-area-inset-bottom)+1rem)] rounded-xl px-4 py-2 text-center text-sm shadow-lg ${
 						message.type === "error"
 							? "bg-destructive text-white"
@@ -442,7 +450,7 @@ export function App() {
 					}`}
 				>
 					{message.text}
-				</div>
+				</output>
 			)}
 		</div>
 	);

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
 import { rewriteOwnAssetLinks } from "./lib/assetLinks";
-import { displayName, renamedEntryName, visibleEntries } from "./lib/folder";
 import {
 	basename,
 	dirname,
@@ -11,6 +10,7 @@ import {
 	pathEquals,
 	withMarkdownExtension,
 } from "./lib/filePath";
+import { displayName, renamedEntryName, visibleEntries } from "./lib/folder";
 import { type DirectoryEntry, tauriApi } from "./tauriApi";
 
 const headerBtn =
@@ -102,7 +102,10 @@ export function FolderBrowser({
 		if (!from || !to || pathEquals(from, to)) return false;
 		if (!(await tauriApi.pathExists(from))) return false;
 		if (await tauriApi.pathExists(to)) {
-			onMessage(`${basename(to)} already exists; images were not moved`, "error");
+			onMessage(
+				`${basename(to)} already exists; images were not moved`,
+				"error",
+			);
 			return false;
 		}
 		await tauriApi.renameFile(from, to);
@@ -184,15 +187,26 @@ export function FolderBrowser({
 									type="button"
 									className="flex min-h-12 flex-1 items-center gap-3 truncate px-4 text-start active:bg-muted"
 									onClick={() =>
-										entry.is_dir ? onNavigate(entry.path) : onOpenNote(entry.path)
+										entry.is_dir
+											? onNavigate(entry.path)
+											: onOpenNote(entry.path)
 									}
 								>
-									<span className="w-5 shrink-0 text-center text-muted-foreground" aria-hidden>
-										{entry.is_dir ? "▸" : hasHtmlExtension(entry.name) ? "◇" : "≡"}
+									<span
+										className="w-5 shrink-0 text-center text-muted-foreground"
+										aria-hidden
+									>
+										{entry.is_dir
+											? "▸"
+											: hasHtmlExtension(entry.name)
+												? "◇"
+												: "≡"}
 									</span>
 									<span className="flex-1 truncate">{displayName(entry)}</span>
 									{openingPath === entry.path && (
-										<span className="text-xs text-muted-foreground">Opening...</span>
+										<span className="text-xs text-muted-foreground">
+											Opening...
+										</span>
 									)}
 								</button>
 								<button
@@ -208,10 +222,18 @@ export function FolderBrowser({
 					</ul>
 				)}
 				<div className="flex flex-col items-center gap-2 py-6 text-sm">
-					<button type="button" className="text-muted-foreground active:opacity-50" onClick={onOpenFile}>
+					<button
+						type="button"
+						className="text-muted-foreground active:opacity-50"
+						onClick={onOpenFile}
+					>
 						Open a file outside this folder
 					</button>
-					<button type="button" className="text-muted-foreground active:opacity-50" onClick={onChangeFolder}>
+					<button
+						type="button"
+						className="text-muted-foreground active:opacity-50"
+						onClick={onChangeFolder}
+					>
 						Change folder
 					</button>
 				</div>
@@ -232,7 +254,9 @@ export function FolderBrowser({
 							<p className="truncate px-4 pb-2 text-center text-sm text-muted-foreground">
 								{displayName(sheet.entry)}
 							</p>
-							<SheetButton onClick={() => setSheet({ kind: "rename", entry: sheet.entry })}>
+							<SheetButton
+								onClick={() => setSheet({ kind: "rename", entry: sheet.entry })}
+							>
 								Rename
 							</SheetButton>
 							<SheetButton
@@ -262,7 +286,10 @@ export function FolderBrowser({
 										: ""}
 								?
 							</p>
-							<SheetButton destructive onClick={() => run(() => deleteEntry(sheet.entry))}>
+							<SheetButton
+								destructive
+								onClick={() => run(() => deleteEntry(sheet.entry))}
+							>
 								Delete
 							</SheetButton>
 						</div>
