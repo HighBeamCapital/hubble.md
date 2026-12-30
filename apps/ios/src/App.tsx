@@ -58,6 +58,8 @@ export function App() {
 	// rejects writes once its access is released.
 	const activePathRef = useRef<string | null>(null);
 	const markdownRef = useRef("");
+	// Set when a load failure, not the user, switched to Source.
+	const forcedSourceRef = useRef(false);
 	// Last content known to be on disk; edits are pending while they differ.
 	const baselineRef = useRef("");
 	folderRef.current = folder;
@@ -128,6 +130,10 @@ export function App() {
 						baselineRef.current = text;
 						setFilePath(path);
 						setInitialMarkdown(text);
+						if (forcedSourceRef.current) {
+							forcedSourceRef.current = false;
+							setMode("rich");
+						}
 						if (isInFolder(path, folderRef.current)) {
 							setDir(dirname(normalizePath(path)));
 						}
@@ -241,12 +247,14 @@ export function App() {
 		// Each editor only reads initialMarkdown on mount, so hand the incoming
 		// editor the latest edits from the outgoing one.
 		setInitialMarkdown(markdownRef.current);
+		forcedSourceRef.current = false;
 		setMode((current) => (current === "rich" ? "source" : "rich"));
 	}, []);
 
 	// The editor stays blank and blocks its own saves; Source still has the text.
 	const handleContentError = useCallback(() => {
 		setInitialMarkdown(markdownRef.current);
+		forcedSourceRef.current = true;
 		setMode("source");
 		showMessage("Couldn't show this note in Rich mode", "error");
 	}, [showMessage]);

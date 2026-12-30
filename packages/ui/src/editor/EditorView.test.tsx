@@ -49,9 +49,11 @@ function mount(initialMarkdown: string) {
 		onOpenExternalLink: vi.fn(),
 		onOpenWikiLink: vi.fn(),
 	} satisfies ComponentProps<typeof EditorView>;
-	const render = (markdown: string) =>
+	const render = (markdown: string, path = props.path) =>
 		act(() =>
-			root.render(<EditorView {...props} initialMarkdown={markdown} />),
+			root.render(
+				<EditorView {...props} path={path} initialMarkdown={markdown} />,
+			),
 		);
 	render(initialMarkdown);
 	const editor = () =>
@@ -80,9 +82,10 @@ describe("EditorView load failures", () => {
 	});
 
 	it("blocks saves when a later reload fails, then recovers", () => {
-		const view = mount("Fine");
-		view.render(UNLOADABLE);
+		const view = mount("Previous note");
+		view.render(UNLOADABLE, "/notes/b.md");
 		expect(view.onContentError).toHaveBeenCalled();
+		expect(view.editor().getText()).toBe("");
 		act(() => {
 			view.editor().commands.insertContent("typed");
 		});
@@ -99,6 +102,33 @@ describe("EditorView load failures", () => {
 			"/notes/a.md",
 			expect.stringContaining("typed"),
 		);
+	});
+
+	it("drops a pending save when a reload of the same file fails", () => {
+		const view = mount("Fine");
+		act(() => {
+			view.editor().commands.insertContent("typed ");
+		});
+		view.render(UNLOADABLE);
+		view.unmount();
+
+		expect(view.onSave).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		["a loadable", "---\ntitle: x\n---\nFine\n", 1],
+		["an unloadable", `---\ntitle: x\n---\n${UNLOADABLE}`, 0],
+	])("guards properties panel edits on %s note", (_name, markdown, calls) => {
+		const view = mount(markdown);
+		const add = [...view.container.querySelectorAll("button")].find((button) =>
+			button.textContent?.includes("Add property"),
+		);
+		act(() => add?.click());
+		expect(add).toBeDefined();
+		expect(view.onLocalChange).toHaveBeenCalledTimes(calls);
+		view.unmount();
+
+		expect(view.onSave).toHaveBeenCalledTimes(calls);
 	});
 
 	it.each([

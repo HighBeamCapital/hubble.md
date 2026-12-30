@@ -699,6 +699,13 @@ function ExternalChangeBanner({
 	);
 }
 
+function showContentError() {
+	// The id keeps a repeated report to one toast.
+	toast.error("Couldn't show this note. The file has not been changed.", {
+		id: "editor-content-error",
+	});
+}
+
 function MarkdownEditor({
 	path,
 	initialMarkdown,
@@ -784,6 +791,7 @@ function MarkdownEditor({
 			onMessage={(message, kind) =>
 				kind === "success" ? toast.success(message) : toast.error(message)
 			}
+			onContentError={showContentError}
 		/>
 	);
 }
@@ -1134,6 +1142,7 @@ function StandaloneApp() {
 									void desktopApi.openExternalUrl(href)
 								}
 								onOpenWikiLink={() => {}}
+								onContentError={showContentError}
 							/>
 						)}
 					</div>

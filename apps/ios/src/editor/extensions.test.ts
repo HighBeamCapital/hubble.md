@@ -15,14 +15,18 @@ const schema = getSchema([
 // A standalone image used to open as a blank document on iOS.
 describe("iOS editor extensions", () => {
 	it.each([
-		"Before\n\n![alt](a.assets/pic.png)\n\nAfter",
-		"![remote](https://example.com/a.png)",
-		'<iframe src="./chart.html"></iframe>',
-	])("load and round-trip %j", (markdown) => {
+		["image", "Before\n\n![alt](a.assets/pic.png)\n\nAfter"],
+		["image", "![remote](https://example.com/a.png)"],
+		["embed", '<iframe src="./chart.html"></iframe>'],
+	])("load and round-trip an %s: %j", (type, markdown) => {
 		const node = schema.nodeFromJSON(markdownToTiptapDoc(markdown));
 		const output = tiptapDocToMarkdown(node.toJSON() as JSONContent);
 
-		expect(node.textContent.length + node.childCount).toBeGreaterThan(0);
+		const types: string[] = [];
+		node.descendants((child) => {
+			types.push(child.type.name);
+		});
+		expect(types).toContain(type);
 		expect(schema.nodeFromJSON(markdownToTiptapDoc(output)).eq(node)).toBe(
 			true,
 		);

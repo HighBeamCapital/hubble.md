@@ -139,6 +139,8 @@ export function EditorView({
 			saveTimerRef.current = null;
 		}
 		console.error("Couldn't load the document:", error);
+		// A failed reload would otherwise leave the previous text on screen.
+		target.commands.setContent("", { emitUpdate: false });
 		target.setEditable(false, false);
 		onContentErrorRef.current?.(error);
 	}, []);
