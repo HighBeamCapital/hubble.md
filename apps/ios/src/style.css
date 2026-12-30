@@ -5,6 +5,7 @@
 @import "@hubble.md/ui/style.css";
 @import "@hubble.md/ui/theme.css";
 @import "@hubble.md/ui/fonts.css";
+@import "./editor/EmbedExtension.css";
 
 @custom-variant dark (&:is(.dark *));
 

@@ -23,6 +23,10 @@ export function hasMarkdownExtension(path: string): boolean {
 	return MARKDOWN_EXTENSION_RE.test(path);
 }
 
+export function hasHtmlExtension(path: string): boolean {
+	return /\.html?$/i.test(path);
+}
+
 export function withMarkdownExtension(path: string): string {
 	return hasMarkdownExtension(path) ? path : `${path}.md`;
 }

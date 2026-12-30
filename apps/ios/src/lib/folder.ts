@@ -1,6 +1,8 @@
 import type { DirectoryEntry } from "../tauriApi";
 import {
 	dirname,
+	extname,
+	hasHtmlExtension,
 	hasMarkdownExtension,
 	joinPath,
 	normalizePath,
@@ -40,9 +42,9 @@ export function isInFolder(path: string, folderPath: string | null): boolean {
 }
 
 /**
- * Keeps the entries a notes browser should show: Markdown Files and Folders,
- * minus hidden folders and the `<note>.assets` folders Hubble manages.
- * Folders sort first, then notes, both in natural order.
+ * Keeps the entries a notes browser should show: Markdown Files, HTML files and
+ * Folders, minus hidden entries and the `<note>.assets` folders Hubble manages.
+ * Folders sort first, then files, both in natural order.
  */
 export function visibleEntries(entries: DirectoryEntry[]): DirectoryEntry[] {
 	const collator = new Intl.Collator(undefined, {
@@ -53,7 +55,8 @@ export function visibleEntries(entries: DirectoryEntry[]): DirectoryEntry[] {
 		.filter((entry) =>
 			entry.is_dir
 				? !entry.name.startsWith(".") && !entry.name.endsWith(".assets")
-				: !entry.name.startsWith(".") && hasMarkdownExtension(entry.name),
+				: !entry.name.startsWith(".") &&
+					(hasMarkdownExtension(entry.name) || hasHtmlExtension(entry.name)),
 		)
 		.sort((a, b) =>
 			a.is_dir === b.is_dir
@@ -66,6 +69,18 @@ export function visibleEntries(entries: DirectoryEntry[]): DirectoryEntry[] {
 
 export function displayName(entry: DirectoryEntry): string {
 	return entry.is_dir ? entry.name : entry.name.replace(/\.(md|markdown|mdown)$/i, "");
+}
+
+/**
+ * The file name a rename should produce. Keeps the entry's own extension when
+ * the typed name lacks one of the same kind, so the entry stays listed.
+ */
+export function renamedEntryName(entry: DirectoryEntry, name: string): string {
+	if (entry.is_dir) return name;
+	const hasSameKind = hasHtmlExtension(entry.name)
+		? hasHtmlExtension
+		: hasMarkdownExtension;
+	return hasSameKind(name) ? name : `${name}${extname(entry.name)}`;
 }
 
 /**
