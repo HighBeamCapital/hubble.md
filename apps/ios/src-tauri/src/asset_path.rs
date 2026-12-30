@@ -39,6 +39,8 @@ pub fn mime_type(path: &Path) -> &'static str {
         "ico" => "image/x-icon",
         "woff" => "font/woff",
         "woff2" => "font/woff2",
+        "ttf" => "font/ttf",
+        "otf" => "font/otf",
         _ => "application/octet-stream",
     }
 }
@@ -296,9 +298,34 @@ mod tests {
             Some("text/html; charset=utf-8")
         );
         assert_eq!(header(&reply, "Content-Length"), Some("8"));
-        assert_eq!(header(&reply, "Cache-Control"), Some("no-store"));
-        assert_eq!(header(&reply, "Access-Control-Allow-Origin"), None);
-        assert_eq!(get(&dir, &dir.url("notes/sub/s.css")).status, 200);
+
+        for (name, cors) in [
+            ("a.html", None),
+            ("b.md", None),
+            ("c.json", None),
+            ("sub/s.css", Some("*")),
+            ("d.js", Some("*")),
+            ("e.woff2", Some("*")),
+        ] {
+            let file = dir.root().join(name);
+            if !file.exists() {
+                fs::write(file, "x").unwrap();
+            }
+            let reply = get(&dir, &dir.url(&format!("notes/{name}")));
+            assert_eq!(reply.status, 200, "{name}");
+            for (key, value) in [
+                ("X-Content-Type-Options", Some("nosniff")),
+                (
+                    "Content-Security-Policy",
+                    Some("sandbox allow-scripts allow-forms"),
+                ),
+                ("Referrer-Policy", Some("no-referrer")),
+                ("Cache-Control", Some("no-store")),
+                ("Access-Control-Allow-Origin", cors),
+            ] {
+                assert_eq!(header(&reply, key), value, "{name} {key}");
+            }
+        }
     }
 
     #[test]
@@ -435,6 +462,8 @@ mod tests {
             ("a.ico", "image/x-icon", false),
             ("a.woff", "font/woff", true),
             ("a.woff2", "font/woff2", true),
+            ("a.ttf", "font/ttf", true),
+            ("a.OTF", "font/otf", true),
             ("a.env", "application/octet-stream", false),
             ("noextension", "application/octet-stream", false),
         ] {

@@ -97,8 +97,11 @@ export function App() {
 				await tauriApi.setAssetRoot(assetRootFor(path, folderRef.current));
 			} catch (e) {
 				console.error("Failed to update the asset root:", e);
-				// Only an HTML file is broken by this. Notes still open fine.
-				if (path && hasHtmlExtension(path)) showMessage(errorText(e), "error");
+				// HTML files and embeds in Markdown notes load from this root, so say
+				// why they're refused. Nothing else uses it.
+				if (path && (hasHtmlExtension(path) || hasMarkdownExtension(path))) {
+					showMessage(errorText(e), "error");
+				}
 			}
 		},
 		[showMessage],
