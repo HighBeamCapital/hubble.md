@@ -5,11 +5,11 @@ import { isInFolder } from "./folder";
 const LOCAL_IFRAME_SRC = /^(\.{1,2}\/|[^:/\\]+(?:\/|$)).*\.html(?:[?#].*)?$/i;
 const HAS_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 
-export type EmbedTarget = { path: string } | { error: string };
+export type EmbedTarget = { path: string; suffix: string } | { error: string };
 
 /**
- * Resolves an iframe embed to a local .html file inside the opened folder. Any
- * query or hash is dropped, since the file is rendered from its contents.
+ * Resolves an iframe embed to a local .html file inside the opened folder, plus
+ * any query and hash to hand on to it.
  */
 export function resolveEmbedSource({
 	src,
@@ -37,5 +37,5 @@ export function resolveEmbedSource({
 	if (!isInFolder(path, folderPath)) {
 		return { error: "Iframe embed src must stay inside the folder." };
 	}
-	return { path };
+	return { path, suffix: src.slice(file.length) };
 }

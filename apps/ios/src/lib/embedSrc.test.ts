@@ -7,12 +7,14 @@ const resolve = (src: string) =>
 	resolveEmbedSource({ src, notePath, folderPath });
 
 describe("resolveEmbedSource", () => {
-	it("resolves relative .html paths and drops query and hash", () => {
+	it("resolves relative .html paths and keeps the query and hash apart", () => {
 		expect(resolve("./chart.html")).toEqual({
 			path: "/root/notes/sub/chart.html",
+			suffix: "",
 		});
 		expect(resolve("../apps/x.html?tab=1#top")).toEqual({
 			path: "/root/notes/apps/x.html",
+			suffix: "?tab=1#top",
 		});
 	});
 

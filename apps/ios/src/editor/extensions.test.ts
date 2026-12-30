@@ -30,6 +30,8 @@ describe("iOS editor extensions", () => {
 		expect(schema.nodeFromJSON(markdownToTiptapDoc(output)).eq(node)).toBe(
 			true,
 		);
+		// View URLs for loading local files must never be saved.
+		expect(output).not.toMatch(/hubble-asset:|blob:/);
 		for (const src of markdown.match(/[\w./:-]+\.(png|html)/g) ?? []) {
 			expect(output).toContain(src);
 		}

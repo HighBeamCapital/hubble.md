@@ -1,3 +1,5 @@
+mod asset_path;
+mod asset_protocol;
 mod pick_file;
 mod pick_folder;
 mod workspace;
@@ -227,12 +229,13 @@ fn mobile_entry() {
         }
     }));
 
-    tauri::Builder::default()
+    asset_protocol::register(tauri::Builder::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_shell::init())
         .manage(OpenedUrls(Mutex::new(vec![])))
         .invoke_handler(tauri::generate_handler![
+            asset_protocol::set_asset_root,
             workspace::list_directory,
             workspace::read_file,
             workspace::resolve_folder_bookmark,

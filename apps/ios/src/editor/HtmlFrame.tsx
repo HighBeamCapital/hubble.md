@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { frameHeightFromMessage, withLinkGuard } from "../lib/htmlDocument";
+import { frameHeightFromMessage } from "../lib/htmlDocument";
 
 type Props = {
-	html: string;
+	/** A `hubble-asset:` URL, so relative scripts, styles and links resolve. */
+	src: string;
 	title: string;
 	className: string;
 	style?: React.CSSProperties;
@@ -11,10 +12,11 @@ type Props = {
 
 /**
  * Runs an HTML artifact in a sandbox. Without `allow-same-origin` it gets an
- * opaque origin, so it can't reach the app's storage or Tauri commands.
+ * opaque origin, so it can't reach the app's storage. Tauri commands need an
+ * invoke key that only the main frame receives.
  */
 export function HtmlFrame({
-	html,
+	src,
 	title,
 	className,
 	style,
@@ -46,7 +48,7 @@ export function HtmlFrame({
 			name={token}
 			title={title}
 			sandbox="allow-scripts allow-forms"
-			srcDoc={withLinkGuard(html)}
+			src={src}
 			style={style}
 		/>
 	);
