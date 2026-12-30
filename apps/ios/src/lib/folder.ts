@@ -68,7 +68,9 @@ export function visibleEntries(entries: DirectoryEntry[]): DirectoryEntry[] {
 }
 
 export function displayName(entry: DirectoryEntry): string {
-	return entry.is_dir ? entry.name : entry.name.replace(/\.(md|markdown|mdown)$/i, "");
+	return entry.is_dir
+		? entry.name
+		: entry.name.replace(/\.(md|markdown|mdown)$/i, "");
 }
 
 /**

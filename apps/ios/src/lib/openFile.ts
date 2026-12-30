@@ -47,10 +47,7 @@ export async function readFileForOpen({
 		throw e;
 	}
 	await commit(text);
-	if (
-		activePath &&
-		!isInFolder(activePath, folderPath)
-	) {
+	if (activePath && !isInFolder(activePath, folderPath)) {
 		try {
 			await api.stopScopedAccess(activePath);
 		} catch (e) {
