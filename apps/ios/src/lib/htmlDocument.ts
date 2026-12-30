@@ -1,23 +1,3 @@
-/**
- * A `srcdoc` frame resolves links against the app's own URL, so following
- * `#section` or `./other.html` would load the app inside the frame. Handle
- * anchors in place and drop other relative links, which can't resolve anyway.
- */
-const LINK_GUARD = `<script>
-addEventListener("click", (event) => {
-	const link = event.target.closest?.("a[href]");
-	if (!link || event.defaultPrevented) return;
-	const href = link.getAttribute("href");
-	if (/^[a-z][a-z0-9+.-]*:|^\\/\\//i.test(href)) return;
-	event.preventDefault();
-	if (href.startsWith("#")) location.hash = href;
-});
-</script>`;
-
-export function withLinkGuard(html: string): string {
-	return `${html}\n${LINK_GUARD}`;
-}
-
 // Matches desktop's IframeView.
 const MIN_FRAME_HEIGHT = 80;
 const MAX_FRAME_HEIGHT = 4000;

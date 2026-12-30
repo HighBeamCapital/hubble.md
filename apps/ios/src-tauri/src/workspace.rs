@@ -96,19 +96,25 @@ pub fn resolve_folder_bookmark(bookmark: String) -> Result<FolderAccess, String>
 /// download iCloud files that are not yet on the device before handing them over.
 #[tauri::command]
 pub async fn read_file(path: String) -> Result<String, String> {
+    String::from_utf8(read_coordinated(&path)?)
+        .map_err(|_| "stream did not contain valid UTF-8".to_string())
+}
+
+/// The bytes of a file, read the same coordinated way. Blocks during downloads.
+pub fn read_coordinated(path: &str) -> Result<Vec<u8>, String> {
     use objc2::AnyThread;
     use objc2_foundation::{NSFileCoordinator, NSFileCoordinatorReadingOptions, NSString, NSURL};
 
-    let ns_path = NSString::from_str(&path);
+    let ns_path = NSString::from_str(path);
     let url = NSURL::fileURLWithPath(&ns_path);
     let coordinator = NSFileCoordinator::initWithFilePresenter(NSFileCoordinator::alloc(), None);
 
-    let result: std::cell::RefCell<Option<Result<String, String>>> = std::cell::RefCell::new(None);
+    let result: std::cell::RefCell<Option<Result<Vec<u8>, String>>> = std::cell::RefCell::new(None);
     let block = block2::StackBlock::new(|read_url: std::ptr::NonNull<NSURL>| {
         let read_path = unsafe { read_url.as_ref().path() }
             .map(|p| p.to_string())
-            .unwrap_or_else(|| path.clone());
-        *result.borrow_mut() = Some(fs::read_to_string(read_path).map_err(|e| e.to_string()));
+            .unwrap_or_else(|| path.to_string());
+        *result.borrow_mut() = Some(fs::read(read_path).map_err(|e| e.to_string()));
     });
 
     let mut coordinator_error = None;

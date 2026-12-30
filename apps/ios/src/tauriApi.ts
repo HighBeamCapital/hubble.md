@@ -74,6 +74,13 @@ export const tauriApi = {
 		return invoke<{ path: string } | null>("pick_file");
 	},
 
+	async setAssetRoot(root: {
+		folder: string | null;
+		file: string | null;
+	}): Promise<void> {
+		await invoke("set_asset_root", root);
+	},
+
 	async startScopedAccess(path: string): Promise<void> {
 		await invoke("start_scoped_access", { path });
 	},

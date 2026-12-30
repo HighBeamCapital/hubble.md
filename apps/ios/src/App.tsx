@@ -6,6 +6,7 @@ import { createEmbedExtension } from "./editor/EmbedExtension";
 import { HtmlFrame } from "./editor/HtmlFrame";
 import { createImageExtension } from "./editor/ImageExtension";
 import { FolderBrowser } from "./FolderBrowser";
+import { assetRootFor, toAssetUrl } from "./lib/assetUrl";
 import {
 	basename,
 	dirname,
@@ -89,6 +90,23 @@ export function App() {
 		[showMessage],
 	);
 
+	// Never throws: a file still opens if its artifacts can't load neighbors.
+	const syncAssetRoot = useCallback(
+		async (path: string | null) => {
+			try {
+				await tauriApi.setAssetRoot(assetRootFor(path, folderRef.current));
+			} catch (e) {
+				console.error("Failed to update the asset root:", e);
+				// HTML files and embeds in Markdown notes load from this root, so say
+				// why they're refused. Nothing else uses it.
+				if (path && (hasHtmlExtension(path) || hasMarkdownExtension(path))) {
+					showMessage(errorText(e), "error");
+				}
+			}
+		},
+		[showMessage],
+	);
+
 	const flushSave = useCallback(async () => {
 		const path = activePathRef.current;
 		if (!path || markdownRef.current === baselineRef.current) return;
@@ -104,12 +122,13 @@ export function App() {
 		await flushSave();
 		const path = activePathRef.current;
 		activePathRef.current = null;
+		await syncAssetRoot(null);
 		// Files outside the folder hold their own security-scoped access. The
 		// folder can't change while a file is open, so this matches loadFile.
 		if (path && !isInFolder(path, folderRef.current)) {
 			await tauriApi.stopScopedAccess(path);
 		}
-	}, [flushSave]);
+	}, [flushSave, syncAssetRoot]);
 
 	const loadFile = useCallback(
 		async (path: string) => {
@@ -124,6 +143,10 @@ export function App() {
 					// Runs once the new file is read and before the old scope is
 					// released. Flushing here saves edits made during the read.
 					commit: async (text) => {
+						// Before the render that mounts iframes, which load by URL. Also
+						// before the flush: edits to the old file are dropped once
+						// activePathRef moves, so nothing may await after that.
+						await syncAssetRoot(path);
 						await flushSave();
 						activePathRef.current = path;
 						markdownRef.current = text;
@@ -143,7 +166,7 @@ export function App() {
 				setOpeningPath(null);
 			}
 		},
-		[flushSave],
+		[flushSave, syncAssetRoot],
 	);
 
 	const openNote = useCallback(
@@ -158,11 +181,17 @@ export function App() {
 		[loadFile, showMessage],
 	);
 
-	const selectFolder = useCallback((path: string, bookmark: string) => {
-		saveBookmark(bookmark);
-		setFolder(path);
-		setDir(path);
-	}, []);
+	const selectFolder = useCallback(
+		(path: string, bookmark: string) => {
+			saveBookmark(bookmark);
+			folderRef.current = path;
+			setFolder(path);
+			setDir(path);
+			// A previous folder must stop being served.
+			void syncAssetRoot(activePathRef.current);
+		},
+		[syncAssetRoot],
+	);
 
 	// iOS can suspend or kill the app once it leaves the foreground, so persist
 	// pending edits before the debounced save gets a chance to run.
@@ -183,14 +212,16 @@ export function App() {
 
 	useEffect(() => {
 		let cancelled = false;
+		// Native state outlives a webview reload.
+		void syncAssetRoot(activePathRef.current);
 		(async () => {
 			const bookmark = loadSavedBookmark();
 			if (bookmark) {
 				try {
 					const access = await tauriApi.resolveFolderBookmark(bookmark);
 					if (cancelled) return;
-					// Set the ref now so a launch file inside the folder skips its own scope.
-					folderRef.current = access.path;
+					// Sets folderRef now, so a launch file inside the folder skips its
+					// own scope.
 					selectFolder(access.path, access.bookmark);
 				} catch (e) {
 					saveBookmark(null);
@@ -215,7 +246,7 @@ export function App() {
 			cancelled = true;
 			unlisten.then((fn) => fn());
 		};
-	}, [loadFile, openNote, showMessage, selectFolder]);
+	}, [loadFile, openNote, showMessage, selectFolder, syncAssetRoot]);
 
 	const pickFile = useCallback(async () => {
 		for (let attempt = 1; attempt <= PICK_FILE_ATTEMPTS; attempt++) {
@@ -373,7 +404,7 @@ export function App() {
 							<HtmlFrame
 								key={filePath}
 								className="block size-full border-0 bg-white"
-								html={initialMarkdown}
+								src={toAssetUrl(filePath) ?? "about:blank"}
 								title={basename(filePath)}
 							/>
 						) : mode === "rich" ? (
