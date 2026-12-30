@@ -128,7 +128,6 @@ export function EditorView({
 	// Set while the editor holds a blank stand-in for a document that failed to
 	// load. Nothing from that stand-in may reach the file.
 	const loadErrorRef = useRef<Error | null>(null);
-	const [loadFailed, setLoadFailed] = useState(false);
 	const onContentErrorRef = useRef(onContentError);
 	onContentErrorRef.current = onContentError;
 	pathRef.current = path;
@@ -141,7 +140,6 @@ export function EditorView({
 		}
 		console.error("Couldn't load the document:", error);
 		target.setEditable(false, false);
-		setLoadFailed(true);
 		onContentErrorRef.current?.(error);
 	}, []);
 
@@ -279,7 +277,6 @@ export function EditorView({
 		if (loadErrorRef.current) {
 			loadErrorRef.current = null;
 			editor.setEditable(true, false);
-			setLoadFailed(false);
 		}
 	}, [editor, initialMarkdown, blockSaves]);
 
@@ -331,7 +328,7 @@ export function EditorView({
 					path={path}
 					state={frontMatterState}
 					onChange={(nextState, frontMatter) => {
-						if (loadFailed) return;
+						if (loadErrorRef.current) return;
 						setFrontMatterState(nextState);
 						partsRef.current = { ...partsRef.current, frontMatter };
 						const markdown = combineMarkdownFrontMatter(

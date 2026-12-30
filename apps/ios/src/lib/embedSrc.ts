@@ -2,7 +2,6 @@ import { dirname, joinPath, normalizePath } from "./filePath";
 import { isInFolder } from "./folder";
 
 // Same patterns as desktop's EmbedExtension, so a note embeds on both or neither.
-const BLOCKED_IFRAME_SCHEME = /^(file:|data:|javascript:|hubble-asset:)/i;
 const LOCAL_IFRAME_SRC = /^(\.{1,2}\/|[^:/\\]+(?:\/|$)).*\.html(?:[?#].*)?$/i;
 const HAS_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 
@@ -23,7 +22,6 @@ export function resolveEmbedSource({
 }): EmbedTarget {
 	if (
 		!src.trim() ||
-		BLOCKED_IFRAME_SCHEME.test(src) ||
 		HAS_SCHEME.test(src) ||
 		/^[\\/]/.test(src) ||
 		!LOCAL_IFRAME_SRC.test(src)

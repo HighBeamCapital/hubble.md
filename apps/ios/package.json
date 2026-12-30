@@ -21,7 +21,6 @@
 		"@tiptap/core": "^3.4.2",
 		"@tiptap/extension-image": "^3.4.2",
 		"@tiptap/react": "^3.4.2",
-		"@tiptap/starter-kit": "^3.4.2",
 		"open-props": "^1.7.23",
 		"react": "^19.1.0",
 		"react-dom": "^19.1.0",
@@ -30,6 +29,7 @@
 	"devDependencies": {
 		"@tailwindcss/vite": "^4.1.18",
 		"@tauri-apps/cli": "^2",
+		"@tiptap/starter-kit": "^3.4.2",
 		"@types/react": "^19.2.14",
 		"@types/react-dom": "^19.2.3",
 		"@vitejs/plugin-react": "^4.7.0",
