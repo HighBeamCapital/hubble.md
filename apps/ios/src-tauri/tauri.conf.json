@@ -6,6 +6,11 @@
 	"build": {
 		"frontendDist": "../dist"
 	},
+	"bundle": {
+		"iOS": {
+			"minimumSystemVersion": "15.0"
+		}
+	},
 	"app": {
 		"windows": [
 			{
