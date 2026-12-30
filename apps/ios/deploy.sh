@@ -1,10 +1,61 @@
 #!/bin/bash
 set -eo pipefail
 
+# Run `pnpm install` at the repo root first.
+
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 SRC_TAURI="$SCRIPT_DIR/src-tauri"
 BUILD_DIR="/tmp/hubble-build"
+PBXPROJ="$SRC_TAURI/gen/apple/hubble.xcodeproj/project.pbxproj"
+
+# gen/ is gitignored, so a fresh clone has no Xcode project. Test for the
+# project file rather than the folder: a failed init can leave a partial folder.
+if [ ! -f "$PBXPROJ" ]; then
+  echo "Generating Xcode project..."
+  cd "$SCRIPT_DIR"
+  pnpm tauri ios init --ci
+fi
+
+# The generated "Build Rust Code" phase runs `tauri ios xcode-script`, which
+# needs a server owned by a running `tauri ios dev` or `tauri ios build`, and
+# panics without one. This script builds libapp.a itself, so the phase gets a
+# guard that exits early when HUBBLE_PREBUILT_RUST is set (see xcodebuild below).
+# A guard, unlike removing the phase or keeping our own copy of Tauri's project
+# template, leaves the tauri commands working and also fixes projects generated
+# earlier. A phase that no longer calls xcode-script, or is missing, is left
+# alone.
+python3 - "$PBXPROJ" <<'EOF'
+import re
+import sys
+
+path = sys.argv[1]
+# Carries pbxproj string escaping because it goes inside a quoted value.
+guard = r'[ -n \"${HUBBLE_PREBUILT_RUST:-}\" ] && exit 0; '
+phase = re.compile(r'(shellScript = ")((?:[^"\\]|\\.)*?ios xcode-script(?:[^"\\]|\\.)*";)')
+
+
+def add_guard(match):
+    if "HUBBLE_PREBUILT_RUST" in match[2]:
+        return match[0]
+    return match[1] + guard + match[2]
+
+
+with open(path, encoding="utf-8") as f:
+    before = f.read()
+after = phase.sub(add_guard, before)
+if "ios xcode-script" in after and "HUBBLE_PREBUILT_RUST" not in after:
+    sys.exit(f"Could not patch the Build Rust Code phase in {path}")
+
+if after != before:
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(after)
+EOF
+
+# The app imports the built output of the workspace packages it depends on.
+echo "Building workspace packages..."
+cd "$ROOT_DIR"
+pnpm --filter "@hubble.md/ios^..." --if-present build
 
 echo "Building frontend..."
 cd "$SCRIPT_DIR"
@@ -15,6 +66,7 @@ cd "$SRC_TAURI"
 cargo build --release --target aarch64-apple-ios --lib
 
 echo "Copying library..."
+mkdir -p "$SRC_TAURI/gen/apple/Externals/arm64/release"
 cp "$SRC_TAURI/target/aarch64-apple-ios/release/libhubble.a" \
    "$SRC_TAURI/gen/apple/Externals/arm64/release/libapp.a"
 
@@ -69,6 +121,7 @@ if ! xcodebuild \
   DEVELOPMENT_TEAM=9SHT95CC5X \
   -derivedDataPath "$BUILD_DIR" \
   -allowProvisioningUpdates \
+  HUBBLE_PREBUILT_RUST=1 \
   build \
   >"$BUILD_LOG" 2>&1; then
   # Multi-line errors (e.g. destination lists) lose context under a line grep,

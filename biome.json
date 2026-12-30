@@ -9,6 +9,7 @@
 		"ignoreUnknown": true,
 		"includes": [
 			"**",
+			"!apps/ios",
 			"!**/dist",
 			"!**/out",
 			"!**/build",
