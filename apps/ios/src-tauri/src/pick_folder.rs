@@ -265,11 +265,15 @@ fn try_present_picker() {
 }
 
 #[tauri::command]
-pub async fn pick_folder() -> Result<Option<FolderAccess>, String> {
+pub async fn pick_folder(app: tauri::AppHandle) -> Result<Option<FolderAccess>, String> {
     let (tx, rx) = mpsc::channel();
     *PICKER_TX.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
 
     try_present_picker();
 
-    rx.recv().map_err(|_| "Channel closed".to_string())
+    let picked = rx.recv().map_err(|_| "Channel closed".to_string())?;
+    if let Some(folder) = &picked {
+        crate::files_api::remember_folder(&app, &folder.path);
+    }
+    Ok(picked)
 }

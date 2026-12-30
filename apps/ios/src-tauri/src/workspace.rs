@@ -56,7 +56,10 @@ pub unsafe fn bookmark_for_url(url: *mut Object) -> Result<String, String> {
 
 /// Resolves a saved folder bookmark and reacquires access to the folder.
 #[tauri::command]
-pub fn resolve_folder_bookmark(bookmark: String) -> Result<FolderAccess, String> {
+pub fn resolve_folder_bookmark(
+    app: tauri::AppHandle,
+    bookmark: String,
+) -> Result<FolderAccess, String> {
     unsafe {
         let encoded = ns_string(&bookmark)?;
         let data: *mut Object = msg_send![class!(NSData), alloc];
@@ -88,6 +91,7 @@ pub fn resolve_folder_bookmark(bookmark: String) -> Result<FolderAccess, String>
         } else {
             bookmark
         };
+        crate::files_api::remember_folder(&app, &path);
         Ok(FolderAccess { path, bookmark })
     }
 }

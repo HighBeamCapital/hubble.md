@@ -1,10 +1,15 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type FilesApiHandler, filesRequestFromFrame } from "../lib/filesApi";
 import { frameHeightFromMessage } from "../lib/htmlDocument";
 
 type Props = {
 	/** A `hubble-asset:` URL, so relative scripts, styles and links resolve. */
 	src: string;
 	title: string;
+	/** Answers `window.hubble.files`. Must be stable across renders. */
+	files: FilesApiHandler;
+	/** The open file this frame belongs to. */
+	ownerPath: string;
 	className: string;
 	style?: React.CSSProperties;
 	onHeightChange?: (height: number) => void;
@@ -18,6 +23,8 @@ type Props = {
 export function HtmlFrame({
 	src,
 	title,
+	files,
+	ownerPath,
 	className,
 	style,
 	onHeightChange,
@@ -40,6 +47,30 @@ export function HtmlFrame({
 		window.addEventListener("message", onMessage);
 		return () => window.removeEventListener("message", onMessage);
 	}, [onHeightChange, token]);
+
+	useLayoutEffect(() => {
+		const alive = new AbortController();
+		const onMessage = (event: MessageEvent) => {
+			const source = frameRef.current?.contentWindow;
+			const request = filesRequestFromFrame(event, { token, window: source });
+			if (!request || !source) return;
+			void files(request, { ownerPath, signal: alive.signal }).then(
+				(response) => {
+					if (alive.signal.aborted) return;
+					// The frame's origin is opaque, so "*" is the only target.
+					source.postMessage(
+						{ ...response, id: request.id, type: "hubble:response" },
+						"*",
+					);
+				},
+			);
+		};
+		window.addEventListener("message", onMessage);
+		return () => {
+			window.removeEventListener("message", onMessage);
+			alive.abort();
+		};
+	}, [files, ownerPath, token]);
 
 	return (
 		<iframe

@@ -300,7 +300,7 @@ export function FolderBrowser({
 	);
 }
 
-function BottomSheet({
+export function BottomSheet({
 	children,
 	onDismiss,
 }: {
@@ -325,7 +325,7 @@ function BottomSheet({
 	);
 }
 
-function SheetButton({
+export function SheetButton({
 	children,
 	destructive,
 	onClick,

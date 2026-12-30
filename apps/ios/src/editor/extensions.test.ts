@@ -5,7 +5,11 @@ import { describe, expect, it } from "vitest";
 import { createEmbedExtension } from "./EmbedExtension";
 import { createImageExtension } from "./ImageExtension";
 
-const options = { filePath: "/notes/a.md", folderPath: "/notes" };
+const options = {
+	filePath: "/notes/a.md",
+	folderPath: "/notes",
+	files: async () => ({ ok: true as const, value: null }),
+};
 const schema = getSchema([
 	StarterKit,
 	createImageExtension(options),

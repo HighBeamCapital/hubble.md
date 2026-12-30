@@ -1,8 +1,11 @@
 mod asset_path;
 mod asset_protocol;
+mod files_api;
+mod html_runtime;
 mod pick_file;
 mod pick_folder;
 mod workspace;
+mod workspace_files;
 
 use serde::Deserialize;
 use std::fs;
@@ -234,8 +237,15 @@ fn mobile_entry() {
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_shell::init())
         .manage(OpenedUrls(Mutex::new(vec![])))
+        .manage(files_api::OpenedFolder::default())
         .invoke_handler(tauri::generate_handler![
             asset_protocol::set_asset_root,
+            files_api::files_list,
+            files_api::files_inspect,
+            files_api::files_read,
+            files_api::files_create,
+            files_api::files_update,
+            files_api::files_remove,
             workspace::list_directory,
             workspace::read_file,
             workspace::resolve_folder_bookmark,

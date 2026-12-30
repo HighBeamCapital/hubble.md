@@ -11,8 +11,9 @@ use std::path::{Path, PathBuf};
 /// `Access-Control-Allow-Origin` can be loaded by an element but not read by
 /// script. Only the types WebKit refuses to load without it get the header:
 /// fonts, module scripts, and `<link crossorigin>` stylesheets, which built
-/// HTML uses. Notes and data files stay unreadable, so an artifact can't
-/// `fetch` them and send them elsewhere.
+/// HTML uses. Other files stay unreadable through this protocol. Notes in the
+/// opened folder are still readable through the files API (`files.read`), so
+/// this is not what keeps them on the device.
 fn needs_cors(mime: &str) -> bool {
     mime.starts_with("font/") || mime.starts_with("text/javascript") || mime.starts_with("text/css")
 }

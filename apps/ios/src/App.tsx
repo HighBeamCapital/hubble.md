@@ -2,6 +2,7 @@ import { classifyHref, EditorView, MarkdownSourceEditor } from "@hubble.md/ui";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { createEmbedExtension } from "./editor/EmbedExtension";
 import { HtmlFrame } from "./editor/HtmlFrame";
 import { createImageExtension } from "./editor/ImageExtension";
@@ -15,6 +16,7 @@ import {
 	normalizePath,
 	withMarkdownExtension,
 } from "./lib/filePath";
+import { createFilesApi } from "./lib/filesApi";
 import {
 	isInFolder,
 	loadSavedBookmark,
@@ -23,7 +25,9 @@ import {
 	wikiLinkCandidates,
 } from "./lib/folder";
 import { readFileForOpen } from "./lib/openFile";
-import { tauriApi } from "./tauriApi";
+import { createOpenNoteHost } from "./lib/openNoteHost";
+import { type Removal, RemoveConfirm } from "./RemoveConfirm";
+import { filesBackend, tauriApi } from "./tauriApi";
 
 type EditorMode = "rich" | "source";
 type Message = { text: string; type: "success" | "error" };
@@ -54,6 +58,7 @@ export function App() {
 	const [initialMarkdown, setInitialMarkdown] = useState("");
 	const [mode, setMode] = useState<EditorMode>("rich");
 	const [message, setMessage] = useState<Message | null>(null);
+	const [removal, setRemoval] = useState<Removal | null>(null);
 	const folderRef = useRef<string | null>(null);
 	// The file being edited. Saves for any other path are dropped, since iOS
 	// rejects writes once its access is released.
@@ -63,6 +68,7 @@ export function App() {
 	const forcedSourceRef = useRef(false);
 	// Last content known to be on disk; edits are pending while they differ.
 	const baselineRef = useRef("");
+	const savesRef = useRef({ started: 0, settled: 0 });
 	folderRef.current = folder;
 
 	const showMessage = useCallback((text: string, type: Message["type"]) => {
@@ -79,12 +85,15 @@ export function App() {
 		async (path: string, markdown: string) => {
 			// HTML files are view only.
 			if (path !== activePathRef.current || hasHtmlExtension(path)) return;
+			savesRef.current.started++;
 			try {
 				await tauriApi.writeFileText(path, markdown);
 				baselineRef.current = markdown;
 			} catch (e) {
 				console.error("Auto-save failed:", e);
 				showMessage("Couldn't save changes", "error");
+			} finally {
+				savesRef.current.settled++;
 			}
 		},
 		[showMessage],
@@ -293,16 +302,65 @@ export function App() {
 		showMessage("Couldn't show this note in Rich mode", "error");
 	}, [showMessage]);
 
+	// Stable for the life of the app: frames abort their requests if it changes.
+	const files = useMemo(
+		() =>
+			createFilesApi(
+				{
+					...createOpenNoteHost({
+						activePathRef,
+						markdownRef,
+						baselineRef,
+						savesRef,
+						showText: (previous, next) => {
+							// The editor only reacts to a change in this prop, and the
+							// state can still hold `next` from before the user's edits.
+							flushSync(() => setInitialMarkdown(previous));
+							setInitialMarkdown(next);
+						},
+						closeView: async (path) => {
+							setFilePath((current) => (current === path ? null : current));
+							setInitialMarkdown("");
+							await syncAssetRoot(null);
+						},
+					}),
+					folder: () => folderRef.current,
+					openNote: (path) =>
+						loadFile(path).catch((e) => {
+							showMessage(
+								`Couldn't open ${basename(path)}: ${errorText(e)}`,
+								"error",
+							);
+							throw e;
+						}),
+					confirmRemove: (path, signal) =>
+						new Promise((resolve) => {
+							const answer = (confirmed: boolean) => {
+								signal.removeEventListener("abort", cancel);
+								setRemoval(null);
+								resolve(confirmed);
+							};
+							const cancel = () => answer(false);
+							if (signal.aborted) return cancel();
+							signal.addEventListener("abort", cancel);
+							setRemoval({ path, answer });
+						}),
+				},
+				filesBackend,
+			),
+		[loadFile, showMessage, syncAssetRoot],
+	);
+
 	// The editor reads extensions only when it mounts, which is once per file.
 	const editorExtensions = useMemo(
 		() =>
 			filePath
 				? [
 						createImageExtension({ filePath, folderPath: folder }),
-						createEmbedExtension({ filePath, folderPath: folder }),
+						createEmbedExtension({ filePath, folderPath: folder, files }),
 					]
 				: [],
-		[filePath, folder],
+		[filePath, folder, files],
 	);
 
 	const openLinkedNote = useCallback(
@@ -406,6 +464,8 @@ export function App() {
 								className="block size-full border-0 bg-white"
 								src={toAssetUrl(filePath) ?? "about:blank"}
 								title={basename(filePath)}
+								files={files}
+								ownerPath={filePath}
 							/>
 						) : mode === "rich" ? (
 							<EditorView
@@ -471,6 +531,7 @@ export function App() {
 					</button>
 				</div>
 			)}
+			{removal && <RemoveConfirm {...removal} />}
 			{message && (
 				// <output> is implicitly role="status", so the toast stays a live region.
 				<output
