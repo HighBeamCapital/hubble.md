@@ -17,6 +17,12 @@ if [ ! -f "$PBXPROJ" ]; then
   pnpm tauri ios init --ci
 fi
 
+# `tauri ios init` always writes Tauri's own logo into the asset catalog and does
+# not read bundle.icon, so copy the Hubble icons over it. This runs every time,
+# which also fixes projects generated earlier. Regenerate the committed set with
+# generate-ios-icons.py.
+cp "$SRC_TAURI/icons/ios/"*.png "$SRC_TAURI/gen/apple/Assets.xcassets/AppIcon.appiconset/"
+
 # The generated "Build Rust Code" phase runs `tauri ios xcode-script`, which
 # needs a server owned by a running `tauri ios dev` or `tauri ios build`, and
 # panics without one. This script builds libapp.a itself, so the phase gets a
