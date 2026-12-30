@@ -3,6 +3,7 @@ import { NodeViewWrapper, ReactNodeViewRenderer } from "@tiptap/react";
 import { useEffect, useState } from "react";
 import { toAssetUrl } from "../lib/assetUrl";
 import { resolveEmbedSource } from "../lib/embedSrc";
+import type { FilesApiHandler } from "../lib/filesApi";
 import { isInFolder } from "../lib/folder";
 import { tauriApi } from "../tauriApi";
 import { HtmlFrame } from "./HtmlFrame";
@@ -10,7 +11,11 @@ import { HtmlFrame } from "./HtmlFrame";
 // Used until the artifact reports its height; taller content scrolls inside.
 const DEFAULT_EMBED_HEIGHT = 360;
 
-type Options = { filePath: string; folderPath: string | null };
+type Options = {
+	filePath: string;
+	folderPath: string | null;
+	files: FilesApiHandler;
+};
 
 export function createEmbedExtension(options: Options) {
 	return Node.create({
@@ -60,6 +65,7 @@ function EmbedNodeView({
 	src,
 	filePath,
 	folderPath,
+	files,
 }: Options & { src: string }) {
 	const [url, setUrl] = useState<string | null>(null);
 	const [error, setError] = useState<string | null>(null);
@@ -100,6 +106,8 @@ function EmbedNodeView({
 					className="hubble-iframe-embed"
 					src={url}
 					title={src}
+					files={files}
+					ownerPath={filePath}
 					style={{ blockSize: `${height}px` }}
 					onHeightChange={setHeight}
 				/>

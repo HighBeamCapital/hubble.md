@@ -10,12 +10,30 @@
 //! holds for the opened folder or file. It never starts or stops access, so it
 //! can't unbalance the frontend's bookkeeping.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use tauri::{Manager, Runtime};
 
-use crate::{asset_path, workspace};
+use crate::{asset_path, html_runtime, workspace};
+
+const RUNTIME: html_runtime::Runtime = html_runtime::Runtime {
+    theme: include_str!("../../../../packages/runtime/html-app-theme.css"),
+    hubble: include_str!("../../../../packages/runtime/global.js"),
+    // The same builds desktop imports, installed by `pnpm install`.
+    tailwind: include_str!("../../node_modules/@tailwindcss/browser/dist/index.global.js"),
+    alpine: include_str!("../../node_modules/alpinejs/dist/cdn.min.js"),
+};
+
+/// A file's bytes as served: HTML pages get the runtime.
+fn read_asset(path: &Path) -> Option<Vec<u8>> {
+    let bytes = workspace::read_coordinated(path.to_str()?).ok()?;
+    Some(if asset_path::mime_type(path).starts_with("text/html") {
+        html_runtime::inject(bytes, &RUNTIME)
+    } else {
+        bytes
+    })
+}
 
 pub const SCHEME: &str = "hubble-asset";
 
@@ -59,7 +77,7 @@ pub fn register<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
                     request.method().as_str(),
                     request.uri().host(),
                     request.uri().path(),
-                    &|path| workspace::read_coordinated(path.to_str()?).ok(),
+                    &read_asset,
                 );
                 let mut response = tauri::http::Response::builder().status(reply.status);
                 for (name, value) in reply.headers {
