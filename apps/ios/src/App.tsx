@@ -68,6 +68,7 @@ export function App() {
 	const forcedSourceRef = useRef(false);
 	// Last content known to be on disk; edits are pending while they differ.
 	const baselineRef = useRef("");
+	const savesRef = useRef({ started: 0, settled: 0 });
 	folderRef.current = folder;
 
 	const showMessage = useCallback((text: string, type: Message["type"]) => {
@@ -84,12 +85,15 @@ export function App() {
 		async (path: string, markdown: string) => {
 			// HTML files are view only.
 			if (path !== activePathRef.current || hasHtmlExtension(path)) return;
+			savesRef.current.started++;
 			try {
 				await tauriApi.writeFileText(path, markdown);
 				baselineRef.current = markdown;
 			} catch (e) {
 				console.error("Auto-save failed:", e);
 				showMessage("Couldn't save changes", "error");
+			} finally {
+				savesRef.current.settled++;
 			}
 		},
 		[showMessage],
@@ -307,6 +311,7 @@ export function App() {
 						activePathRef,
 						markdownRef,
 						baselineRef,
+						savesRef,
 						showText: (previous, next) => {
 							// The editor only reacts to a change in this prop, and the
 							// state can still hold `next` from before the user's edits.

@@ -22,6 +22,8 @@ const MAX_GLOB_LENGTH = 256;
 const NO_WORKSPACE = "Open a workspace to query files.";
 const CHANGED_ON_DISK =
 	"Cannot update: the open file changed on disk and has unsaved edits.";
+const BUSY = "The open file is being saved. Try again.";
+const MAX_DISK_READS = 3;
 const CANCELLED = "File deletion was cancelled.";
 const OUTSIDE = "File path must stay inside the workspace.";
 const NOT_MARKDOWN = "File path must point to a Markdown file.";
@@ -69,6 +71,8 @@ export type FilesHost = {
 	isDirty(): boolean;
 	/** The text last known to be on disk for the open file. */
 	baseline(): string;
+	/** Counts autosave writes, which run outside this API's queue. */
+	saves(): { started: number; settled: number };
 	/** Replaces the open note's text `previous` with newer text from disk. */
 	showDisk(path: string, previous: string, disk: string): void;
 	/** Shows `next` for the open note after it was written over `previous`. */
@@ -333,12 +337,31 @@ export function createFilesApi(host: FilesHost, backend: FilesBackend) {
 				if (openPath && found.sameFile) {
 					// iOS doesn't watch the open file, so a synced change shows up
 					// only by reading it.
-					const disk = await backend.read(current, path);
-					// Navigation isn't queued: another note's text may be open now.
-					workspaceFor(frame);
-					// Taken after the awaits, so typing during them counts.
-					const content = host.content();
-					const dirty = host.isDirty();
+					let disk: string;
+					let content: string;
+					let dirty: boolean;
+					for (let reads = 1; ; reads++) {
+						const baseline = host.baseline();
+						const saves = host.saves();
+						disk = await backend.read(current, path);
+						// Navigation isn't queued: another note's text may be open now.
+						workspaceFor(frame);
+						// Taken after the awaits, so typing during them counts.
+						content = host.content();
+						dirty = host.isDirty();
+						// A save during the read can leave these bytes older than the
+						// editor, or half written. One that rewrites unchanged text moves
+						// no baseline, so bytes about to replace a clean editor also need
+						// a read that no save overlapped.
+						const overlapped =
+							saves.started !== saves.settled ||
+							host.saves().started !== saves.started;
+						const replaces = !dirty && disk !== content;
+						if (host.baseline() === baseline && !(replaces && overlapped)) {
+							break;
+						}
+						if (reads === MAX_DISK_READS) throw new FilesError(BUSY);
+					}
 					// A body patch needs a clean note, as on desktop.
 					if (Object.keys(patch).includes("body") && dirty) {
 						throw new FilesError(

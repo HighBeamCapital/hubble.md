@@ -6,6 +6,7 @@ function setup() {
 		activePathRef: { current: "/n/a.md" as string | null },
 		markdownRef: { current: "old" },
 		baselineRef: { current: "old" },
+		savesRef: { current: { started: 0, settled: 0 } },
 	};
 	const showText = vi.fn();
 	const closeView = vi.fn();

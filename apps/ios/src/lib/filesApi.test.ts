@@ -56,6 +56,7 @@ function setup({
 	const activePathRef = { current: owner as string | null };
 	const markdownRef = { current: "old" };
 	const baselineRef = { current: "old" };
+	const savesRef = { current: { started: 0, settled: 0 } };
 	const showText = vi.fn();
 	const closeView = vi.fn();
 	const openNote = vi.fn(async (path: string) => {
@@ -70,6 +71,7 @@ function setup({
 				activePathRef,
 				markdownRef,
 				baselineRef,
+				savesRef,
 				showText,
 				closeView,
 			}),
@@ -102,6 +104,7 @@ function setup({
 		activePathRef,
 		markdownRef,
 		baselineRef,
+		savesRef,
 	};
 }
 
@@ -449,6 +452,104 @@ describe("files.update on the open note", () => {
 			(await t.call("files.update", { path: "open.md", patch: tick })).ok,
 		).toBe(false);
 		expect(t.writes()).toBe(0);
+	});
+
+	// What autosave leaves behind: typed text on disk, in the editor and as
+	// the baseline.
+	const autosave = (t: ReturnType<typeof setup>, text: string) => {
+		t.savesRef.current.started++;
+		t.savesRef.current.settled++;
+		t.disk.set("open.md", text);
+		t.markdownRef.current = text;
+		t.baselineRef.current = text;
+	};
+
+	it.each([
+		["pre-save", "old"],
+		["empty, half written", ""],
+	])("reads again when a save lands during a read of %s bytes", async (_, stale) => {
+		const t = inNote();
+		t.backend.read.mockImplementationOnce(async () => {
+			autosave(t, "typed");
+			return stale;
+		});
+		expect(
+			(await t.call("files.update", { path: "open.md", patch: tick })).ok,
+		).toBe(true);
+		const merged = "---\ndone: true\n---\ntyped";
+		expect(t.disk.get("open.md")).toBe(merged);
+		expect(t.markdownRef.current).toBe(merged);
+		expect(t.showText.mock.calls).toEqual([["typed", merged]]);
+		expect(t.backend.read).toHaveBeenCalledTimes(2);
+	});
+
+	it("refuses, writing nothing, while saves keep landing", async () => {
+		const t = inNote();
+		let saves = 0;
+		t.backend.read.mockImplementation(async () => {
+			autosave(t, `typed ${++saves}`);
+			return "";
+		});
+		expect(
+			await t.call("files.update", { path: "open.md", patch: tick }),
+		).toEqual(failure("The open file is being saved. Try again."));
+		expect(t.writes()).toBe(0);
+		expect(t.showText).not.toHaveBeenCalled();
+		expect(t.markdownRef.current).toBe("typed 3");
+	});
+
+	it("writes nothing if another note is opened during the second read", async () => {
+		const t = inNote();
+		t.backend.read
+			.mockImplementationOnce(async () => {
+				autosave(t, "typed");
+				return "";
+			})
+			.mockImplementationOnce(async () => {
+				t.activePathRef.current = "/notes/other.md";
+				return "typed";
+			});
+		expect(
+			(await t.call("files.update", { path: "open.md", patch: tick })).ok,
+		).toBe(false);
+		expect(t.backend.read).toHaveBeenCalledTimes(2);
+		expect(t.writes()).toBe(0);
+	});
+
+	it("keeps the body when a save of unchanged text truncates the file mid read", async () => {
+		const t = inNote();
+		t.backend.read.mockImplementationOnce(async () => {
+			// Type then undo: autosave rewrites the same text.
+			autosave(t, "old");
+			return "";
+		});
+		await t.call("files.update", { path: "open.md", patch: tick });
+		expect(t.disk.get("open.md")).toBe("---\ndone: true\n---\nold");
+	});
+
+	it.each([
+		["began before the read", 1],
+		["is still running after it", 0],
+	])("reads again when an unchanged save %s", async (_, before) => {
+		const t = inNote();
+		t.savesRef.current.started = before;
+		t.backend.read.mockImplementationOnce(async () => {
+			// Ends the earlier save, or starts one that doesn't end.
+			if (before) t.savesRef.current.settled++;
+			else t.savesRef.current.started++;
+			return "";
+		});
+		if (!before) {
+			t.backend.read.mockImplementationOnce(async () => {
+				t.savesRef.current.settled++;
+				return "";
+			});
+		}
+		expect(
+			(await t.call("files.update", { path: "open.md", patch: tick })).ok,
+		).toBe(true);
+		expect(t.disk.get("open.md")).toBe("---\ndone: true\n---\nold");
+		expect(t.backend.read).toHaveBeenCalledTimes(before ? 2 : 3);
 	});
 
 	it("leaves the editor alone for another note", async () => {
