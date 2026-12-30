@@ -1,5 +1,6 @@
 //! Serves local files to HTML artifacts over `hubble-asset://local/`, so their
-//! relative scripts, styles, images and links resolve.
+//! relative scripts, styles, images and links resolve. Pages that mention Hubble
+//! get its runtime on the way out.
 //!
 //! Registering a scheme makes Tauri treat its pages as local origins. What
 //! keeps artifacts away from app commands is the invoke key, which Tauri only

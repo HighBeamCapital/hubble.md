@@ -156,8 +156,6 @@ function errorMessage(error: unknown, path: string | null): string {
 			return NOT_MARKDOWN;
 		case "not_found":
 			return `File not found: ${path}`;
-		case "exists":
-			return `File already exists: ${path}`;
 		case "no_folder":
 			return NO_WORKSPACE;
 		default:
@@ -182,10 +180,22 @@ export function filesRequestFromFrame(
 	return data;
 }
 
+/** Runs the work handed to it one piece at a time, in order. */
+function serialQueue() {
+	let tail: Promise<unknown> = Promise.resolve();
+	return <T>(work: () => Promise<T>): Promise<T> => {
+		const result = tail.then(work);
+		tail = result.catch(() => {});
+		return result;
+	};
+}
+
 export function createFilesApi(host: FilesHost, backend: FilesBackend) {
 	// Writes and navigation run one at a time, so two patches to a note can't
 	// both start from the same text.
-	let queue: Promise<unknown> = Promise.resolve();
+	const writes = serialQueue();
+	// Listing is the expensive read, so an artifact gets one walk at a time.
+	const lists = serialQueue();
 	let confirming = false;
 
 	const workspaceFor = (frame: FilesFrame): string => {
@@ -207,11 +217,7 @@ export function createFilesApi(host: FilesHost, backend: FilesBackend) {
 	const enqueue = <T>(
 		frame: FilesFrame,
 		work: (folder: string) => Promise<T>,
-	): Promise<T> => {
-		const result = queue.then(() => work(workspaceFor(frame)));
-		queue = result.catch(() => {});
-		return result;
-	};
+	): Promise<T> => writes(async () => work(workspaceFor(frame)));
 
 	const removeFile = async (
 		frame: FilesFrame,
@@ -263,7 +269,10 @@ export function createFilesApi(host: FilesHost, backend: FilesBackend) {
 			if (glob.length > MAX_GLOB_LENGTH) {
 				throw new FilesError("Glob is too long.");
 			}
-			return listFiles((dir) => backend.list(folder, dir), glob);
+			// Checked per directory, so a walk stops when its frame goes away.
+			return lists(() =>
+				listFiles(async (dir) => backend.list(workspaceFor(frame), dir), glob),
+			);
 		}
 		if (request.method === "files.read") {
 			const path = parseInput(markdownPathSchema, params.path);
@@ -296,7 +305,11 @@ export function createFilesApi(host: FilesHost, backend: FilesBackend) {
 			if (properties !== undefined) patch.properties = properties;
 			const markdown = patchMarkdown("", patch);
 			await enqueue(frame, async (current) => {
-				await backend.create(current, path, markdown);
+				await backend.create(current, path, markdown).catch((error) => {
+					// Named here because `path` now has its extension.
+					if (error !== "exists") throw error;
+					throw new FilesError(`File already exists: ${path}`);
+				});
 				if (open !== true) return;
 				// The file exists now, so a failed open isn't a failed create. The
 				// app reports it to the user.
@@ -351,8 +364,7 @@ export function createFilesApi(host: FilesHost, backend: FilesBackend) {
 		try {
 			return { ok: true, value: await run(request, frame, params) };
 		} catch (error) {
-			const input = (params.input ?? params) as { path?: unknown };
-			const path = typeof input.path === "string" ? input.path : null;
+			const path = typeof params.path === "string" ? params.path : null;
 			return { ok: false, error: { message: errorMessage(error, path) } };
 		}
 	};

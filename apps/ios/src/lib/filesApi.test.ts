@@ -181,7 +181,7 @@ describe("files API", () => {
 			failure("File not found: no.md"),
 		);
 		expect(await t.call("files.create", { input: { path: "a" } })).toEqual(
-			failure("File already exists: a"),
+			failure("File already exists: a.md"),
 		);
 		expect(
 			await t.call("files.update", { path: "no.md", patch: { body: "" } }),
@@ -194,6 +194,20 @@ describe("files API", () => {
 		);
 		expect(t.confirmRemove).not.toHaveBeenCalled();
 		expect(t.writes()).toBe(1);
+	});
+
+	it("runs one listing at a time", async () => {
+		const t = setup();
+		let running = 0;
+		let most = 0;
+		t.backend.list.mockImplementation(async () => {
+			most = Math.max(most, ++running);
+			await new Promise((resolve) => setTimeout(resolve, 1));
+			running--;
+			return { entries: [], ignore_files: [] };
+		});
+		await Promise.all([t.call("files.list"), t.call("files.list")]);
+		expect(most).toBe(1);
 	});
 
 	it("keeps system errors and device paths out of responses", async () => {

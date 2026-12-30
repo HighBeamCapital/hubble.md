@@ -54,6 +54,20 @@ describe("listFiles", () => {
 		});
 	});
 
+	it("lets other work run during a hostile glob over a large folder", async () => {
+		const entries = Array.from({ length: 2000 }, (_, i) =>
+			file(`${"a".repeat(100)}${i}.md`),
+		);
+		let ticks = 0;
+		const timer = setInterval(() => ticks++, 1);
+		await listFiles(
+			async () => ({ entries, ignore_files: [] }),
+			`${"*a".repeat(100)}b`,
+		);
+		clearInterval(timer);
+		expect(ticks).toBeGreaterThan(3);
+	});
+
 	it("filters by glob", async () => {
 		const files = await listFiles(list, "sub/*.md");
 		expect(files.map((f) => f.path)).toEqual(["sub/a.md"]);

@@ -21,6 +21,8 @@ export type ListedFile = {
 type IgnoreRule = { dir: string; matcher: ReturnType<typeof ignore> };
 
 const IGNORED_DIRS = new Set([".git", "dist", "node_modules"]);
+// Matching runs on the UI thread, so it gives up the thread this often.
+const SLICE_MS = 8;
 
 // Desktop's isIgnoredByRules, over folder-relative paths.
 function isIgnored(path: string, rules: IgnoreRule[]): boolean {
@@ -43,6 +45,7 @@ export async function listFiles(
 ): Promise<ListedFile[]> {
 	const matches = createGlobMatcher(glob);
 	const files: ListedFile[] = [];
+	let sliceStart = performance.now();
 	const walk = async (dir: string, inherited: IgnoreRule[]) => {
 		const { entries, ignore_files } = await listDirectory(dir);
 		let rules = inherited;
@@ -52,6 +55,10 @@ export async function listFiles(
 			rules = [...inherited, { dir, matcher }];
 		}
 		for (const { name, is_dir, modified_at, size } of entries) {
+			if (performance.now() - sliceStart >= SLICE_MS) {
+				await new Promise((resolve) => setTimeout(resolve, 0));
+				sliceStart = performance.now();
+			}
 			const path = dir ? `${dir}/${name}` : name;
 			if (path === ".hubble" || isIgnored(path, rules)) continue;
 			if (is_dir) await walk(path, rules);
